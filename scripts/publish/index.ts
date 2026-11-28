@@ -17,40 +17,6 @@ interface Video {
 
 const db = createClient(process.env.SB_Url!, process.env.SB_Key!)
 
-async function getVideoMetaData(id: string) {
-    console.log('GETTING VIDEO METADATA');
-
-    const { data: videoDescription, error } = await db
-        .from("video_descriptions")
-        .select("*")
-        .eq("video_id", id)
-        .limit(1)
-        .single()
-
-    if (error) {
-        console.log('DESCRIPTION ERROR');
-        console.log(error);
-        throw error
-    }
-
-    const { data: hook, error: hookError } = await db
-        .from("video_hooks")
-        .select("*")
-        .eq("video_id", id)
-        .limit(1)
-        .single()
-
-    if (hookError) {
-        console.log("HOOK ERROR");
-
-        console.log(hookError);
-        throw error
-    }
-    return { description: videoDescription.content, hook: hook }
-
-}
-
-
 function rotate(list: any[], currentElement: any) {
     const currentIndex = list.indexOf(currentElement)
     let nextIndex = currentIndex === list.length - 1 ? 0 : currentIndex + 1
@@ -78,12 +44,11 @@ async function init() {
         return
     }
 
-    const { videoUrl, code } = await processVideoEditPipeline()
-    const { description, hook } = await getVideoMetaData(code)
+    const { videoUrl, description, hook } = await processVideoEditPipeline()
 
     if (time !== 'init' && username !== 'init' && jobId !== "init") {
         try {
-            const title = JSON.parse(hook.hook)
+            const title = JSON.parse(hook!)
             let payload: any = {}
             switch (true) {
                 case username.includes("instagram"):
@@ -92,7 +57,7 @@ async function init() {
                     await igPublish(payload)
                     break;
                 case username.includes("youtube"):
-                    payload = { url: videoUrl, key: key, title: title.lines.join(' ') }
+                    payload = { url: videoUrl, key: key, title: title.lines.join(' '), description: description }
                     postingHours = ytPostingHours
                     await ytPublish(payload)
                     break;
@@ -113,7 +78,6 @@ async function init() {
                 throw new Error(`COULD NOT POST FOR ${username.toUpperCase()}`);
             }
         } finally {
-
             let apiJobId = 0
 
             const { data, error } = await db.from("jobs")
@@ -129,26 +93,6 @@ async function init() {
 
             apiJobId = data.job_id
             await deleteSchedule(`${apiJobId}`)
-
-            const { error: descriptionError } = await db
-                .from("video_descriptions")
-                .delete()
-                .eq("video_id", code)
-
-            if (descriptionError) {
-                console.log(descriptionError);
-                throw error
-            }
-
-            const { error: hookError } = await db
-                .from("video_hooks")
-                .delete()
-                .eq("video_id", code)
-
-            if (hookError) {
-                console.log(hookError);
-                throw error
-            }
 
         }
     }

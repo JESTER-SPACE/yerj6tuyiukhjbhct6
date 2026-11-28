@@ -34,7 +34,7 @@ function wrapText(text: string, maxCharsPerLine: number = 26): string {
 
 
 
-export async function processHookPipeline({ videoPath, code }: { videoPath: string, code: string }) {
+export async function processHookPipeline({ videoPath, platform }: { videoPath: string, platform: "youtube" | "instagram" }) {
   console.log('RUNNING HOOK PIPELINE');
 
   const hookPromptFilePath = path.resolve("scripts/ai/prompts/onScreenTextPrompt.txt")
@@ -48,7 +48,16 @@ export async function processHookPipeline({ videoPath, code }: { videoPath: stri
   const videoDescriptionPrompt = videoDescriptionPromptFile.toString()
   const hookSelectionPromptFile = readFileSync(hookSelectionPromptFilePath)
   const hookSelectionPrompt = hookSelectionPromptFile.toString()
+  const result = { hook: "", description: "" }
   mkdirSync(tempDir, { recursive: true })
+  const copyRightDiscliamer = `
+This video is shared for commentary, entertainment, and informational purposes. It features content from the original creator and is intended to highlight interesting moments, discussions, and perspectives.
+Disclaimer: This is an independent, unofficial channel and is not affiliated with, endorsed by, or operated by the original creator. All original content belongs to its respective owners. Credit belongs to the original creator.
+Our goal is to present engaging moments in a concise format for viewers to enjoy and discover the original content.
+For original content, please visit the creator's official channels.
+If you are the rights holder and have any concerns regarding the use of your content, please contact us.
+#debate #politics #shorts
+  `
 
   let retries = 0
   const getOnscreenText = async function name() {
@@ -69,28 +78,16 @@ export async function processHookPipeline({ videoPath, code }: { videoPath: stri
       if (retries >= 4) {
         throw new Error("OnScreenText Does Not Match");
       }
-      await getOnscreenText()
+      return await getOnscreenText()
     } else {
       retries = 0
-
       const onScreenText = wrapText(onScreenTextSearch[0])
-      console.log(onScreenText);
-
-      const { error } = await db.from("video_hooks")
-        .insert([{
-          video_id: code,
-          hook: onScreenText
-        }])
-
-      if (error) {
-        console.log(error);
-        throw error
-      }
+      return onScreenText
     }
 
   }
 
-  await getOnscreenText()
+  result.hook = await getOnscreenText()
 
   const getDescription = async () => {
     const descriptionResponse = await sendToAI({
@@ -98,14 +95,17 @@ export async function processHookPipeline({ videoPath, code }: { videoPath: stri
       filePath: videoPath
     })
 
-    const { error } = await db.from("video_descriptions")
-      .insert([{ video_id: code, content: descriptionResponse.content }])
-
-    if (error) {
-      console.log(error);
-      throw error
-    }
+    return descriptionResponse.content
   }
 
-  await getDescription()
+  switch (platform) {
+    case 'instagram':
+      result.description = await getDescription()
+      break;
+    case 'youtube':
+      result.description = copyRightDiscliamer
+      break;
+  }
+
+  return result
 }

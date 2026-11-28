@@ -7,6 +7,7 @@ import { downloadVideo } from "../utils/helpers"
 import { extractVideoRatio } from "./crop"
 import { createClient } from '@supabase/supabase-js';
 import { hostFile } from "../utils/hostFile"
+import { readFileSync } from 'fs'
 
 let retries = 0
 async function selectVideo() {
@@ -26,6 +27,7 @@ async function selectVideo() {
         const maxHeight = 600
         const minHeight = 376
 
+
         if (ratio.h > maxHeight || ratio.h < minHeight) {
             const { error } = await db.from('videos')
                 .delete()
@@ -38,7 +40,7 @@ async function selectVideo() {
             throw new Error("Invalid Ratio");
         }
         retries = 0
-        return { inputVideoPath: inputVideoPath, ratio: ratio, code: video.code }
+        return { inputVideoPath: inputVideoPath, ratio: ratio }
     } catch (error) {
         retries++
         if (retries >= 4) {
@@ -48,15 +50,41 @@ async function selectVideo() {
     }
 }
 
+interface EventPayload {
+    username: string
+    time: string
+    jobId: string
+}
 
 async function processVideoEditPipeline() {
     const jobsQueue: Promise<any>[] = []
-    const { inputVideoPath, ratio, code } = await selectVideo()
-    console.log('VIDEO FOUND ...');
-    
+    const { inputVideoPath, ratio } = await selectVideo()
+    const eventPath = process.env.GITHUB_EVENT_PATH!
+    const { inputs }: { inputs: EventPayload } = JSON.parse(readFileSync(eventPath, "utf8"))
+    const { username } = inputs
     let pipVideo = ""
+    let videoMetadata: { hook?: string, description?: string } = {}
+    let platform: "instagram" | "youtube"
 
-    jobsQueue.push(processHookPipeline({ videoPath: inputVideoPath, code: code }))
+    switch (true) {
+        case username.includes("instagram"):
+            platform = "instagram"
+            break;
+        case username.includes("youtube"):
+            platform = "youtube"
+            break;
+        default:
+            throw new Error("Could Not Determine Account Platform");
+
+    }
+
+    jobsQueue.push(new Promise<void>((resolve) => {
+        processHookPipeline({ videoPath: inputVideoPath, platform: platform })
+            .then(data => {
+                videoMetadata = data
+                resolve()
+            })
+    }))
 
     jobsQueue.push(new Promise<void>(async (resolve, reject) => {
         try {
@@ -70,12 +98,22 @@ async function processVideoEditPipeline() {
 
     await Promise.all(jobsQueue)
 
-    const edittedVideo = await processTextPipeline({ videoPath: pipVideo, code: code })
+    if (!Object.keys(videoMetadata)) {
+        throw new Error("There Is A Problem With VideoMetaData");
+    }
 
+    const { hook, description } = videoMetadata
+    const edittedVideo = await processTextPipeline({ videoPath: pipVideo, hook: hook! })
     const videoUrl = await hostFile(edittedVideo)
+
     console.log(videoUrl);
     console.log('VIDEO EDIT PIPELINE SUCESSFULY EXECUTED');
-    return { videoUrl: videoUrl, code: code }
+
+    return {
+        videoUrl: videoUrl,
+        description: description,
+        hook: hook
+    }
 }
 
 export { processVideoEditPipeline }
