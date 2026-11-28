@@ -67,11 +67,10 @@ async function uploadFile({ filePath, apiKey }: { filePath: string, apiKey?: str
             },
             direct: true,
             resolverAction: ({ response }: ResolverArgs) => {
-
                 if (!response?.file?.uri) {
-                    console.log(response);
                     throw new Error("File Was Not Uploaded");
                 }
+                return response
             }
         }
 
