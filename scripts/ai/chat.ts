@@ -40,6 +40,7 @@ async function sendToAI({ prompt, filePath, apiKey }: { prompt: string, filePath
                 if (!response?.chat?.candidates[0]?.content?.parts[0]?.text) {
                     throw new Error("Ai Chat Failed");
                 }
+                return response
             }
         }
 
@@ -51,7 +52,7 @@ async function sendToAI({ prompt, filePath, apiKey }: { prompt: string, filePath
                 },
             }
             config.requestConfig?.body.contents[0].parts.push(fileConfig)
-        }
+        }        
         
         const { chat } = await worker(config)
 
