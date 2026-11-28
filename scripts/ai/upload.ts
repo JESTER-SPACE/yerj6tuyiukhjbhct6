@@ -47,7 +47,7 @@ async function uploadFile({ filePath, apiKey }: { filePath: string, apiKey?: str
 
     try {
         const { uploadUrl } = await worker(intiUploadConfig)
-console.log(uploadUrl);
+        console.log(uploadUrl);
 
         const fileStream = await fsPromises.readFile(filePath)
 
@@ -67,9 +67,9 @@ console.log(uploadUrl);
             },
             direct: true,
             resolverAction: ({ response }: ResolverArgs) => {
-                console.log(response);
-                
+
                 if (!response?.file?.uri) {
+                    console.log(response);
                     throw new Error("File Was Not Uploaded");
                 }
             }
