@@ -47,6 +47,7 @@ async function uploadFile({ filePath, apiKey }: { filePath: string, apiKey?: str
 
     try {
         const { uploadUrl } = await worker(intiUploadConfig)
+console.log(uploadUrl);
 
         const fileStream = await fsPromises.readFile(filePath)
 
