@@ -67,6 +67,8 @@ console.log(uploadUrl);
             },
             direct: true,
             resolverAction: ({ response }: ResolverArgs) => {
+                console.log(response);
+                
                 if (!response?.fileUpload?.file?.uri) {
                     throw new Error("File Was Not Uploaded");
                 }
