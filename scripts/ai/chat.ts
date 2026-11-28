@@ -39,7 +39,7 @@ async function sendToAI({ prompt, filePath, apiKey }: { prompt: string, filePath
             resolverAction: ({ response }: ResolverArgs) => {
                                 console.log(response);
 
-                if (!response?.chat?.candidates[0]?.content?.parts[0]?.text) {
+                if (!response?.candidates[0]?.content?.parts[0]?.text) {
                     throw new Error("Ai Chat Failed");
                 }
                 
