@@ -61,7 +61,7 @@ export async function processPipPipeline(videoPath: string) {
   await createVerticalVideoFromRemote({
     inputPath: videoPath,
     outputPath: outputPath,
-    backgroundColor: 'white',
+    backgroundColor: 'black',
   })
   unlinkSync(videoPath)
   return outputPath
