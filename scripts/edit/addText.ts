@@ -268,18 +268,6 @@ export async function processTextPipeline({ videoPath, hook }: { videoPath: stri
     outputPath,
   ]
 
-  // const db = createClient(process.env.SB_Url!, process.env.SB_Key!)
-  // const { data: video, error }: { data: VideoHookRecord | null, error: any } = await db.from("video_hooks")
-  //   .select('*')
-  //   .eq('video_id', code)
-  //   .limit(1)
-  //   .single()
-
-  // if (!video) {
-  //   console.log(error);
-  //   throw new Error("Video Hook Was Not Found");
-  // }
-
   mkdirSync(tempDir, { recursive: true });
   await generateTitlePng(hook, tempPngPath);
   await execFileAsync(ffmpegPath!, args);
