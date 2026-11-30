@@ -60,6 +60,8 @@ If you are the rights holder and have any concerns regarding the use of your con
   `
 
   let retries = 0
+  const jobsQueue: Promise<any>[] = []
+
   const getOnscreenText = async function name() {
     const onScreenTextResponse = await sendToAI({
       prompt: hookPrompt,
@@ -78,16 +80,14 @@ If you are the rights holder and have any concerns regarding the use of your con
       if (retries >= 4) {
         throw new Error("OnScreenText Does Not Match");
       }
-      return await getOnscreenText()
+      await getOnscreenText()
     } else {
       retries = 0
       const onScreenText = wrapText(onScreenTextSearch[0])
-      return onScreenText
+      result.hook = onScreenText
     }
-
   }
 
-  result.hook = await getOnscreenText()
 
   const getDescription = async () => {
     const descriptionResponse = await sendToAI({
@@ -95,17 +95,24 @@ If you are the rights holder and have any concerns regarding the use of your con
       filePath: videoPath
     })
 
-    return descriptionResponse.content
+    switch (platform) {
+      case 'instagram':
+        result.description = descriptionResponse.content
+        break;
+      case 'youtube':
+        result.description = copyRightDiscliamer
+        break;
+    }
   }
 
-  switch (platform) {
-    case 'instagram':
-      result.description = await getDescription()
-      break;
-    case 'youtube':
-      result.description = copyRightDiscliamer
-      break;
-  }
+  jobsQueue.push(getOnscreenText())
+  jobsQueue.push(getDescription())
 
+  await Promise.all(jobsQueue)
+
+  if (!result.hook || !result.description) {
+    throw new Error("Hook PipeLine Failed TO Execute");
+  }
+  
   return result
 }
