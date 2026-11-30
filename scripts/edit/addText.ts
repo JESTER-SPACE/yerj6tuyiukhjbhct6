@@ -240,16 +240,33 @@ async function generateTitlePng(
 }
 
 
-export async function processTextPipeline({ videoPath, hook }: { videoPath: string, hook: string }) {
+export async function processTextPipeline({
+  videoPath,
+  hook,
+}: {
+  videoPath: string;
+  hook: string;
+}) {
   console.log('RUNNING TEXT PIPELINE');
+
+  const parsedHook: { lines: string[] } = JSON.parse(hook);
+  const lineCount = Math.max(1, parsedHook.lines.length);
+  const textBottomInPng = Math.round(
+    TEXT_Y + lineCount * FONT_SIZE * LINE_HEIGHT,
+  );
+  const gapAboveVideo = 20;
 
   const tempDir = path.resolve('scripts', 'temp');
   const outputPath = path.resolve(tempDir, `temp_output_${Date.now()}.mp4`);
   const tempPngPath = path.resolve(tempDir, `temp_png_${Date.now()}.png`);
+
+  // Clamp y >= 10 so multi-line hooks on tall videos cannot clip past the top of the 1920px canvas.
+  const overlayYExpr = `max(10,(1920-ih)/2-${gapAboveVideo + textBottomInPng})`;
+
   const filterGraph =
-    '[0:v]scale=1080:-1[scaled];' +
-    '[scaled]pad=1080:1920:(ow-iw)/2:(oh-ih)/2:white[canvas];' +
-    '[canvas][1:v]overlay=x=0:y=150[outv]';
+    `[0:v]scale=1080:-1[scaled];` +
+    `[scaled]pad=1080:1920:(ow-iw)/2:(oh-ih)/2:white[canvas];` +
+    `[canvas][1:v]overlay=x=0:y='${overlayYExpr}'[outv]`;
 
   const args = [
     '-i',
@@ -266,14 +283,14 @@ export async function processTextPipeline({ videoPath, hook }: { videoPath: stri
     'copy',
     '-y',
     outputPath,
-  ]
+  ];
 
   mkdirSync(tempDir, { recursive: true });
   await generateTitlePng(hook, tempPngPath);
   await execFileAsync(ffmpegPath!, args);
 
-  unlinkSync(tempPngPath)
-  unlinkSync(videoPath)
-  return outputPath
+  unlinkSync(tempPngPath);
+  unlinkSync(videoPath);
+  return outputPath;
 }
 
