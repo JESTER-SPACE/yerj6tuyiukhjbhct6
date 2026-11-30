@@ -31,18 +31,19 @@ interface TextEmoji {
 }
 
 const WIDTH = 1080;
-const HEIGHT = 420;
+const HEIGHT = 520;
 const CANVAS_WIDTH = 1080;
 const CANVAS_HEIGHT = 1920;
 const FONT_SIZE = 60;
 const LETTER_SPACING = 2;
-const LINE_HEIGHT = 1.05;
-const TEXT_X = 20;
+const LINE_HEIGHT = 1.12;
+const TEXT_X = 32;
 const TEXT_Y = 140;
 const EMOJI_SIZE = 64;
 const EMOJI_GAP = 12;
 const GAP_ABOVE_VIDEO = 24;
-const SCAN_START_Y = 320; // Start scanning below the hook text area
+const SCAN_START_Y = 320;
+const MAX_LINE_WIDTH = WIDTH - TEXT_X * 2; // 1016px safe printable width
 
 const STYLE_COLORS: Record<
   HighlightStyle,
@@ -101,16 +102,8 @@ async function fetchTwemoji(emoji: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-function measureTextWidth(text: string, fontPath: string): number {
+function measureTextWidth(text: string, font: fontkit.Font): number {
   if (!text) return 0;
-
-  const loadedFont = fontkit.openSync(fontPath);
-  const font =
-    'unitsPerEm' in loadedFont ? loadedFont : loadedFont.fonts[0];
-
-  if (!font) {
-    throw new Error(`No usable font found at ${fontPath}`);
-  }
 
   const scale = FONT_SIZE / font.unitsPerEm;
   let advanceWidth = 0;
@@ -126,10 +119,11 @@ function measureTextWidth(text: string, fontPath: string): number {
   return advanceWidth + spacing;
 }
 
-// Parse either the new segment-highlighted JSON format or legacy { lines: string[] }.
-function normalizeHookLines(hookJson: string): {
-  lines: { segments: HookSegment[]; emoji: string | null }[];
-} {
+// Parse AI JSON or legacy { lines: string[] } and auto-wrap words by measured pixel width.
+function buildWrappedLines(
+  hookJson: string,
+  font: fontkit.Font,
+): { segments: HookSegment[]; emoji: string | null }[] {
   const cleaned = hookJson
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
@@ -142,42 +136,106 @@ function normalizeHookLines(hookJson: string): {
     throw new Error('Invalid hook JSON: missing non-empty "lines" array.');
   }
 
-  const normalizedLines = parsed.lines.map((entry) => {
+  // Flatten all segments and collect trailing emoji so we wrap strictly by pixel width.
+  const flatTokens: { word: string; style: HighlightStyle }[] = [];
+  let trailingEmoji: string | null = null;
+
+  for (const entry of parsed.lines) {
     if (typeof entry === 'string') {
       const { text, emoji } = splitTextAndEmoji(entry);
-      return {
-        segments: [{ text, style: 'none' as HighlightStyle }],
-        emoji,
-      };
+      if (emoji) trailingEmoji = emoji;
+      for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+        flatTokens.push({ word: word.toUpperCase(), style: 'none' });
+      }
+      continue;
     }
 
-    const segments = (entry.segments ?? [])
-      .filter((seg) => typeof seg?.text === 'string' && seg.text.length > 0)
-      .map((seg) => {
-        const split = splitTextAndEmoji(seg.text);
-        const validStyle: HighlightStyle =
-          seg.style && seg.style in STYLE_COLORS ? seg.style : 'none';
-        return {
-          text: split.text,
-          style: validStyle,
-        };
+    if (entry.emoji) {
+      trailingEmoji = entry.emoji;
+    }
+
+    for (const seg of entry.segments ?? []) {
+      if (typeof seg?.text !== 'string') continue;
+      const { text, emoji } = splitTextAndEmoji(seg.text);
+      if (emoji) trailingEmoji = emoji;
+      const style: HighlightStyle =
+        seg.style && seg.style in STYLE_COLORS ? seg.style : 'none';
+
+      for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+        flatTokens.push({ word: word.toUpperCase(), style });
+      }
+    }
+  }
+
+  const wrappedLines: { segments: HookSegment[]; emoji: string | null }[] = [];
+  let currentLineTokens: { word: string; style: HighlightStyle }[] = [];
+  let currentWidth = 0;
+  const spaceWidth = measureTextWidth(' ', font);
+
+  for (let i = 0; i < flatTokens.length; i++) {
+    const token = flatTokens[i];
+    const isLastToken = i === flatTokens.length - 1;
+    const wordWidth = measureTextWidth(token.word, font);
+    const addedWidth =
+      currentLineTokens.length === 0 ? wordWidth : spaceWidth + wordWidth;
+
+    // Reserve space for the emoji if this is the final word.
+    const emojiReserve =
+      isLastToken && trailingEmoji ? EMOJI_GAP + EMOJI_SIZE : 0;
+
+    if (
+      currentLineTokens.length > 0 &&
+      currentWidth + addedWidth + emojiReserve > MAX_LINE_WIDTH
+    ) {
+      wrappedLines.push({
+        segments: mergeAdjacentTokens(currentLineTokens),
+        emoji: null,
       });
+      currentLineTokens = [token];
+      currentWidth = wordWidth;
+    } else {
+      currentLineTokens.push(token);
+      currentWidth += addedWidth;
+    }
+  }
 
-    const trailingEmojiFromSeg = (entry.segments ?? [])
-      .map((seg) => (typeof seg?.text === 'string' ? splitTextAndEmoji(seg.text).emoji : null))
-      .filter((e): e is string => Boolean(e))
-      .pop() ?? null;
-
-    return {
+  if (currentLineTokens.length > 0 || trailingEmoji) {
+    wrappedLines.push({
       segments:
-        segments.length > 0
-          ? segments
-          : [{ text: '', style: 'none' as HighlightStyle }],
-      emoji: entry.emoji ?? trailingEmojiFromSeg,
-    };
-  });
+        currentLineTokens.length > 0
+          ? mergeAdjacentTokens(currentLineTokens)
+          : [{ text: '', style: 'none' }],
+      emoji: trailingEmoji,
+    });
+  }
 
-  return { lines: normalizedLines };
+  return wrappedLines;
+}
+
+// Merge consecutive words that share the same highlight style into clean segments.
+function mergeAdjacentTokens(
+  tokens: { word: string; style: HighlightStyle }[],
+): HookSegment[] {
+  const segments: HookSegment[] = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const { word, style } = tokens[i];
+    const hasNext = i < tokens.length - 1;
+
+    if (segments.length > 0 && segments[segments.length - 1].style === style) {
+      segments[segments.length - 1].text +=
+        (segments[segments.length - 1].text.endsWith(' ') ? '' : ' ') +
+        word +
+        (hasNext ? ' ' : '');
+    } else {
+      segments.push({
+        text: word + (hasNext ? ' ' : ''),
+        style,
+      });
+    }
+  }
+
+  return segments;
 }
 
 async function getContentBottomY(pngBuffer: Buffer): Promise<number> {
@@ -200,7 +258,6 @@ async function getContentBottomY(pngBuffer: Buffer): Promise<number> {
   return HEIGHT;
 }
 
-// Detect the top Y coordinate of the video frame inside the video by inspecting a decoded frame.
 async function detectVideoTopY(
   videoPath: string,
   tempFramePath: string,
@@ -229,7 +286,6 @@ async function detectVideoTopY(
     const rowStart = y * width * channels;
     let nonUniformPixels = 0;
 
-    // Sample across the horizontal center region to ignore outer pillarbox edges.
     const startX = Math.floor(width * 0.15);
     const endX = Math.floor(width * 0.85);
     const stepX = 4;
@@ -240,7 +296,6 @@ async function detectVideoTopY(
       const g = data[idx + 1];
       const b = data[idx + 2];
 
-      // Check if pixel is neither near-white (>242) nor near-black (<15), or has color channel spread.
       const isNearWhite = r > 242 && g > 242 && b > 242;
       const isNearBlack = r < 15 && g < 15 && b < 15;
       const channelSpread = Math.max(r, g, b) - Math.min(r, g, b);
@@ -262,8 +317,15 @@ async function generateTitlePng(
   hookJson: string,
   outputPath: string,
 ): Promise<number> {
-  const { lines } = normalizeHookLines(hookJson);
   const fontPath = path.resolve('fonts', 'InterDisplay-ExtraBold.ttf');
+  const loadedFont = fontkit.openSync(fontPath);
+  const font = 'unitsPerEm' in loadedFont ? loadedFont : loadedFont.fonts[0];
+
+  if (!font) {
+    throw new Error(`No usable font found at ${fontPath}`);
+  }
+
+  const lines = buildWrappedLines(hookJson, font);
 
   const pillRects: string[] = [];
   const tspanLines: string[] = [];
@@ -284,12 +346,13 @@ async function generateTitlePng(
       .map((seg, segIndex) => {
         const upperText = seg.text.toUpperCase();
         const styleSpec = STYLE_COLORS[seg.style] ?? STYLE_COLORS.none;
-        const segWidth = measureTextWidth(upperText, fontPath);
+        const segWidth = measureTextWidth(upperText, font);
 
         if (styleSpec.pillFill && upperText.trim().length > 0) {
+          const trimmedWidth = measureTextWidth(upperText.trimEnd(), font);
           const pillX = Math.max(0, Math.round(cursorX - 6));
           const pillY = Math.round(baseline - FONT_SIZE * 0.82);
-          const pillW = Math.round(segWidth + 12);
+          const pillW = Math.round(trimmedWidth + 12);
           const pillH = Math.round(FONT_SIZE * 1.05);
           pillRects.push(
             `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="8" fill="${styleSpec.pillFill}"/>`,
