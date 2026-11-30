@@ -203,7 +203,7 @@ async function generateTitlePng(
       font-family: "Inter Display", sans-serif;
       font-size: ${FONT_SIZE}px;
       font-weight: 800;
-      fill: #000000;
+      fill: #ffffff;
       letter-spacing: ${LETTER_SPACING}px;
       text-anchor: start;
     }

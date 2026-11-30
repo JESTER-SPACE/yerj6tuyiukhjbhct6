@@ -21,7 +21,7 @@ export function createVerticalVideoFromRemote({
   outputPath,
   targetWidth = 1080,
   targetHeight = 1920,
-  backgroundColor = 'white',
+  backgroundColor = 'black',
 }: ProcessVideoOptions): Promise<string> {
   return new Promise(async (resolve, reject) => {
     const sideMargin = 20;
