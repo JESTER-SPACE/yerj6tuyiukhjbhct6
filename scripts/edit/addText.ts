@@ -25,7 +25,7 @@ const TEXT_X = 20;
 const TEXT_Y = 140;
 const EMOJI_SIZE = 64;
 const EMOJI_GAP = 12;
-const GAP_ABOVE_VIDEO = 20;
+const GAP_ABOVE_VIDEO = 24;
 
 function escapeXml(text: string): string {
   return text
@@ -36,7 +36,6 @@ function escapeXml(text: string): string {
     .replace(/'/g, '&apos;');
 }
 
-// Extract trailing emoji sequences from a line.
 function splitTextAndEmoji(line: string): TextEmoji {
   const emojiRegex =
     /((?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?)*)+)$/u;
@@ -53,7 +52,6 @@ function splitTextAndEmoji(line: string): TextEmoji {
   };
 }
 
-// Convert an emoji into the Twemoji PNG filename.
 function getTwemojiCodepoints(emoji: string): string {
   return Array.from(emoji)
     .map((char) => char.codePointAt(0)!.toString(16))
@@ -61,7 +59,6 @@ function getTwemojiCodepoints(emoji: string): string {
     .join('-');
 }
 
-// Download the full-color Twemoji PNG.
 async function fetchTwemoji(emoji: string): Promise<Buffer> {
   const codepoints = getTwemojiCodepoints(emoji);
   const url = `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${codepoints}.png`;
@@ -76,7 +73,6 @@ async function fetchTwemoji(emoji: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-// Measure text width using Fontkit.
 function measureTextWidth(text: string, fontPath: string): number {
   if (!text) return 0;
 
@@ -100,6 +96,27 @@ function measureTextWidth(text: string, fontPath: string): number {
   const spacing = Math.max(0, characterCount - 1) * LETTER_SPACING;
 
   return advanceWidth + spacing;
+}
+
+// Find the exact lowest non-transparent pixel row inside the generated hook PNG.
+async function getContentBottomY(pngBuffer: Buffer): Promise<number> {
+  const { data, info } = await sharp(pngBuffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width, height, channels } = info;
+  for (let y = height - 1; y >= 0; y--) {
+    const rowStart = y * width * channels;
+    for (let x = 0; x < width; x++) {
+      const alpha = data[rowStart + x * channels + 3];
+      if (alpha > 10) {
+        return y + 1;
+      }
+    }
+  }
+
+  return HEIGHT;
 }
 
 async function generateTitlePng(
@@ -180,13 +197,15 @@ async function generateTitlePng(
     overlays.push({ input: emojiPng, left, top });
   }
 
-  await sharp(textBuffer).composite(overlays).png().toFile(outputPath);
+  const finalPngBuffer = await sharp(textBuffer)
+    .composite(overlays)
+    .png()
+    .toBuffer();
 
-  const lineCount = Math.max(1, lines.length);
-  return Math.round(TEXT_Y + lineCount * FONT_SIZE * LINE_HEIGHT);
+  await sharp(finalPngBuffer).toFile(outputPath);
+  return getContentBottomY(finalPngBuffer);
 }
 
-// Detect source video dimensions so we know exact scaled height and top edge on canvas.
 async function getVideoDimensions(
   videoPath: string,
 ): Promise<{ width: number; height: number }> {
@@ -198,7 +217,6 @@ async function getVideoDimensions(
     '-',
   ]).catch((err) => ({ stderr: err.stderr ?? '' }));
 
-  // Match e.g. "Video: h264 ..., 1280x720" or "1080x1920"
   const match = stderr.match(/Video:[^\n]*?(\d{2,5})x(\d{2,5})/);
   if (!match) {
     throw new Error(`Could not detect video dimensions for ${videoPath}`);
@@ -228,15 +246,14 @@ export async function processTextPipeline({
   const { width: srcWidth, height: srcHeight } =
     await getVideoDimensions(videoPath);
 
-  // FFmpeg scale=1080:-2 keeps even dimensions; compute matching scaled height in JS.
   const rawScaledHeight = (CANVAS_WIDTH / srcWidth) * srcHeight;
   const scaledHeight = Math.round(rawScaledHeight / 2) * 2;
   const videoTopY = Math.round((CANVAS_HEIGHT - scaledHeight) / 2);
 
-  const textBottomInPng = await generateTitlePng(hook, tempPngPath);
+  const contentBottomY = await generateTitlePng(hook, tempPngPath);
   const overlayY = Math.max(
     10,
-    videoTopY - GAP_ABOVE_VIDEO - textBottomInPng,
+    videoTopY - GAP_ABOVE_VIDEO - contentBottomY,
   );
 
   const filterGraph =
