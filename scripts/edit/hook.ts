@@ -40,6 +40,7 @@ export async function processHookPipeline({ videoPath, platform }: { videoPath: 
   const hookPromptFilePath = path.resolve("scripts/ai/prompts/onScreenTextPrompt.txt")
   const hookSelectionPromptFilePath = path.resolve("scripts/ai/prompts/hookSelectionPrompt.txt")
   const videoDescriptionPromptFilePath = path.resolve("scripts/ai/prompts/videoDescriptionPrompt.txt")
+  const wordHighlightPromptFilePath = path.resolve("scripts/ai/prompts/wordHighlightPrompt.txt")
   const tempDir = path.resolve("scripts", 'temp');
 
   const hookPromptFile = readFileSync(hookPromptFilePath)
@@ -48,6 +49,8 @@ export async function processHookPipeline({ videoPath, platform }: { videoPath: 
   const videoDescriptionPrompt = videoDescriptionPromptFile.toString()
   const hookSelectionPromptFile = readFileSync(hookSelectionPromptFilePath)
   const hookSelectionPrompt = hookSelectionPromptFile.toString()
+  const wordHighlightPromptFile = readFileSync(wordHighlightPromptFilePath)
+  const wordHighlightPrompt = wordHighlightPromptFile.toString()
   const result = { hook: "", description: "" }
   mkdirSync(tempDir, { recursive: true })
   const copyRightDiscliamer = `
@@ -81,11 +84,45 @@ If you are the rights holder and have any concerns regarding the use of your con
         throw new Error("OnScreenText Does Not Match");
       }
       await getOnscreenText()
-    } else {
-      retries = 0
-      const onScreenText = wrapText(onScreenTextSearch[0])
-      result.hook = onScreenText
+      return
     }
+
+    const highlightedHookResponse = await sendToAI({
+      prompt: wordHighlightPrompt.replace('<INSERT_HOOK_TEXT>', onScreenTextSearch[0]),
+      filePath: videoPath
+    })
+
+    let parsedHook: unknown = null
+    try {
+      const cleanedJson = highlightedHookResponse.content
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+      parsedHook = JSON.parse(cleanedJson)
+      if (
+        typeof parsedHook !== 'object' ||
+        parsedHook === null ||
+        !Array.isArray((parsedHook as { lines?: unknown }).lines) ||
+        (parsedHook as { lines: unknown[] }).lines.length === 0
+      ) {
+        parsedHook = null
+      } else {
+        result.hook = JSON.stringify(parsedHook)
+      }
+    } catch {
+      parsedHook = null
+    }
+
+    if (!parsedHook) {
+      retries++
+      if (retries >= 4) {
+        throw new Error("WordHighlight JSON Does Not Match");
+      }
+      await getOnscreenText()
+      return
+    }
+
+    retries = 0
   }
 
 
@@ -113,6 +150,6 @@ If you are the rights holder and have any concerns regarding the use of your con
   if (!result.hook || !result.description) {
     throw new Error("Hook PipeLine Failed TO Execute");
   }
-  
+
   return result
 }

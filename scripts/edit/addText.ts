@@ -9,6 +9,22 @@ import fontkit from 'fontkit';
 
 const execFileAsync = promisify(execFile);
 
+type HighlightStyle = 'none' | 'yellow' | 'red' | 'yellow_pill' | 'red_pill';
+
+interface HookSegment {
+  text: string;
+  style: HighlightStyle;
+}
+
+interface StructuredHookLine {
+  segments: HookSegment[];
+  emoji: string | null;
+}
+
+interface StructuredHookPayload {
+  lines: StructuredHookLine[];
+}
+
 interface TextEmoji {
   text: string;
   emoji: string | null;
@@ -27,6 +43,17 @@ const EMOJI_SIZE = 64;
 const EMOJI_GAP = 12;
 const GAP_ABOVE_VIDEO = 24;
 const SCAN_START_Y = 320; // Start scanning below the hook text area
+
+const STYLE_COLORS: Record<
+  HighlightStyle,
+  { fill: string; pillFill: string | null }
+> = {
+  none: { fill: '#ffffff', pillFill: null },
+  yellow: { fill: '#facc15', pillFill: null },
+  red: { fill: '#ef4444', pillFill: null },
+  yellow_pill: { fill: '#000000', pillFill: '#facc15' },
+  red_pill: { fill: '#ffffff', pillFill: '#ef4444' },
+};
 
 function escapeXml(text: string): string {
   return text
@@ -97,6 +124,60 @@ function measureTextWidth(text: string, fontPath: string): number {
   const spacing = Math.max(0, characterCount - 1) * LETTER_SPACING;
 
   return advanceWidth + spacing;
+}
+
+// Parse either the new segment-highlighted JSON format or legacy { lines: string[] }.
+function normalizeHookLines(hookJson: string): {
+  lines: { segments: HookSegment[]; emoji: string | null }[];
+} {
+  const cleaned = hookJson
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const parsed = JSON.parse(cleaned) as
+    | StructuredHookPayload
+    | { lines: string[] };
+
+  if (!Array.isArray(parsed.lines) || parsed.lines.length === 0) {
+    throw new Error('Invalid hook JSON: missing non-empty "lines" array.');
+  }
+
+  const normalizedLines = parsed.lines.map((entry) => {
+    if (typeof entry === 'string') {
+      const { text, emoji } = splitTextAndEmoji(entry);
+      return {
+        segments: [{ text, style: 'none' as HighlightStyle }],
+        emoji,
+      };
+    }
+
+    const segments = (entry.segments ?? [])
+      .filter((seg) => typeof seg?.text === 'string' && seg.text.length > 0)
+      .map((seg) => {
+        const split = splitTextAndEmoji(seg.text);
+        const validStyle: HighlightStyle =
+          seg.style && seg.style in STYLE_COLORS ? seg.style : 'none';
+        return {
+          text: split.text,
+          style: validStyle,
+        };
+      });
+
+    const trailingEmojiFromSeg = (entry.segments ?? [])
+      .map((seg) => (typeof seg?.text === 'string' ? splitTextAndEmoji(seg.text).emoji : null))
+      .filter((e): e is string => Boolean(e))
+      .pop() ?? null;
+
+    return {
+      segments:
+        segments.length > 0
+          ? segments
+          : [{ text: '', style: 'none' as HighlightStyle }],
+      emoji: entry.emoji ?? trailingEmojiFromSeg,
+    };
+  });
+
+  return { lines: normalizedLines };
 }
 
 async function getContentBottomY(pngBuffer: Buffer): Promise<number> {
@@ -181,17 +262,60 @@ async function generateTitlePng(
   hookJson: string,
   outputPath: string,
 ): Promise<number> {
-  const hook: { lines: string[] } = JSON.parse(hookJson);
+  const { lines } = normalizeHookLines(hookJson);
   const fontPath = path.resolve('fonts', 'InterDisplay-ExtraBold.ttf');
-  const lines = hook.lines.map((line) => splitTextAndEmoji(line));
 
-  const tspanLines = lines
-    .map(({ text }, index) => {
-      const safeText = escapeXml(text.toUpperCase());
-      const dy = index === 0 ? '0' : `${LINE_HEIGHT}em`;
-      return `<tspan x="${TEXT_X}" dy="${dy}">${safeText}</tspan>`;
-    })
-    .join('');
+  const pillRects: string[] = [];
+  const tspanLines: string[] = [];
+  const lineEndMetrics: {
+    lineIndex: number;
+    endX: number;
+    hasText: boolean;
+    emoji: string | null;
+  }[] = [];
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const { segments, emoji } = lines[lineIndex];
+    const baseline = TEXT_Y + lineIndex * FONT_SIZE * LINE_HEIGHT;
+    let cursorX = TEXT_X;
+    let combinedLineText = '';
+
+    const segTspans = segments
+      .map((seg, segIndex) => {
+        const upperText = seg.text.toUpperCase();
+        const styleSpec = STYLE_COLORS[seg.style] ?? STYLE_COLORS.none;
+        const segWidth = measureTextWidth(upperText, fontPath);
+
+        if (styleSpec.pillFill && upperText.trim().length > 0) {
+          const pillX = Math.max(0, Math.round(cursorX - 6));
+          const pillY = Math.round(baseline - FONT_SIZE * 0.82);
+          const pillW = Math.round(segWidth + 12);
+          const pillH = Math.round(FONT_SIZE * 1.05);
+          pillRects.push(
+            `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="8" fill="${styleSpec.pillFill}"/>`,
+          );
+        }
+
+        cursorX += segWidth;
+        combinedLineText += upperText;
+
+        const safeText = escapeXml(upperText);
+        if (segIndex === 0) {
+          const dy = lineIndex === 0 ? '0' : `${LINE_HEIGHT}em`;
+          return `<tspan x="${TEXT_X}" dy="${dy}" fill="${styleSpec.fill}">${safeText}</tspan>`;
+        }
+        return `<tspan fill="${styleSpec.fill}">${safeText}</tspan>`;
+      })
+      .join('');
+
+    tspanLines.push(segTspans);
+    lineEndMetrics.push({
+      lineIndex,
+      endX: cursorX,
+      hasText: combinedLineText.trim().length > 0,
+      emoji,
+    });
+  }
 
   const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="${WIDTH}" height="${HEIGHT}"
@@ -203,12 +327,12 @@ async function generateTitlePng(
       font-family: "Inter Display", sans-serif;
       font-size: ${FONT_SIZE}px;
       font-weight: 800;
-      fill: #ffffff;
       letter-spacing: ${LETTER_SPACING}px;
       text-anchor: start;
     }
   </style>
-  <text x="${TEXT_X}" y="${TEXT_Y}">${tspanLines}</text>
+  ${pillRects.join('\n  ')}
+  <text x="${TEXT_X}" y="${TEXT_Y}">${tspanLines.join('')}</text>
 </svg>`;
 
   const resvg = new Resvg(svgContent, {
@@ -223,8 +347,7 @@ async function generateTitlePng(
   const textBuffer = Buffer.from(resvg.render().asPng());
   const overlays: import('sharp').OverlayOptions[] = [];
 
-  for (let index = 0; index < lines.length; index++) {
-    const { text, emoji } = lines[index];
+  for (const { lineIndex, endX, hasText, emoji } of lineEndMetrics) {
     if (!emoji) continue;
 
     const emojiBuffer = await fetchTwemoji(emoji);
@@ -233,11 +356,8 @@ async function generateTitlePng(
       .png()
       .toBuffer();
 
-    const textWidth = measureTextWidth(text.toUpperCase(), fontPath);
-    const left = Math.round(
-      TEXT_X + textWidth + (text.length > 0 ? EMOJI_GAP : 0),
-    );
-    const baseline = TEXT_Y + index * FONT_SIZE * LINE_HEIGHT;
+    const left = Math.round(endX + (hasText ? EMOJI_GAP : 0));
+    const baseline = TEXT_Y + lineIndex * FONT_SIZE * LINE_HEIGHT;
     const top = Math.round(baseline - EMOJI_SIZE + 8);
 
     if (
@@ -247,7 +367,7 @@ async function generateTitlePng(
       top + EMOJI_SIZE > HEIGHT
     ) {
       console.warn(
-        `Emoji "${emoji}" falls outside the title canvas on line ${index + 1}.`,
+        `Emoji "${emoji}" falls outside the title canvas on line ${lineIndex + 1}.`,
       );
       continue;
     }
