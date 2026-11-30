@@ -1,22 +1,13 @@
-
 import { Resvg } from '@resvg/resvg-js';
 import { execFile } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { mkdirSync, unlinkSync } from 'fs';
-import { createClient } from '@supabase/supabase-js';
 import path from 'path';
 import { promisify } from 'util';
 import sharp from 'sharp';
 import fontkit from 'fontkit';
 
-
 const execFileAsync = promisify(execFile);
-
-interface VideoHookRecord {
-  video_id: string;
-  url: string;
-  hook: string;
-}
 
 interface TextEmoji {
   text: string;
@@ -25,6 +16,8 @@ interface TextEmoji {
 
 const WIDTH = 1080;
 const HEIGHT = 420;
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
 const FONT_SIZE = 60;
 const LETTER_SPACING = 2;
 const LINE_HEIGHT = 1.05;
@@ -32,6 +25,7 @@ const TEXT_X = 20;
 const TEXT_Y = 140;
 const EMOJI_SIZE = 64;
 const EMOJI_GAP = 12;
+const GAP_ABOVE_VIDEO = 20;
 
 function escapeXml(text: string): string {
   return text
@@ -70,12 +64,9 @@ function getTwemojiCodepoints(emoji: string): string {
 // Download the full-color Twemoji PNG.
 async function fetchTwemoji(emoji: string): Promise<Buffer> {
   const codepoints = getTwemojiCodepoints(emoji);
-
-  const url =
-    `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${codepoints}.png`;
+  const url = `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${codepoints}.png`;
 
   const response = await fetch(url);
-
   if (!response.ok) {
     throw new Error(
       `Failed to download emoji "${emoji}": HTTP ${response.status}. URL: ${url}`,
@@ -86,17 +77,12 @@ async function fetchTwemoji(emoji: string): Promise<Buffer> {
 }
 
 // Measure text width using Fontkit.
-
 function measureTextWidth(text: string, fontPath: string): number {
   if (!text) return 0;
 
   const loadedFont = fontkit.openSync(fontPath);
-
-  // Handle FontCollection versus Font.
   const font =
-    'unitsPerEm' in loadedFont
-      ? loadedFont
-      : loadedFont.fonts[0];
+    'unitsPerEm' in loadedFont ? loadedFont : loadedFont.fonts[0];
 
   if (!font) {
     throw new Error(`No usable font found at ${fontPath}`);
@@ -111,35 +97,23 @@ function measureTextWidth(text: string, fontPath: string): number {
   }
 
   const characterCount = Array.from(text).length;
-  const spacing =
-    Math.max(0, characterCount - 1) * LETTER_SPACING;
+  const spacing = Math.max(0, characterCount - 1) * LETTER_SPACING;
 
   return advanceWidth + spacing;
 }
 
-
 async function generateTitlePng(
   hookJson: string,
   outputPath: string,
-): Promise<void> {
+): Promise<number> {
   const hook: { lines: string[] } = JSON.parse(hookJson);
+  const fontPath = path.resolve('fonts', 'InterDisplay-ExtraBold.ttf');
+  const lines = hook.lines.map((line) => splitTextAndEmoji(line));
 
-  const fontPath = path.resolve(
-    'fonts',
-    'InterDisplay-ExtraBold.ttf',
-  );
-
-
-  const lines = hook.lines.map((line) =>
-    splitTextAndEmoji(line),
-  );
-
-  // Render text only. Emojis will be added as colored PNGs.
   const tspanLines = lines
     .map(({ text }, index) => {
       const safeText = escapeXml(text.toUpperCase());
       const dy = index === 0 ? '0' : `${LINE_HEIGHT}em`;
-
       return `<tspan x="${TEXT_X}" dy="${dy}">${safeText}</tspan>`;
     })
     .join('');
@@ -153,7 +127,7 @@ async function generateTitlePng(
     text {
       font-family: "Inter Display", sans-serif;
       font-size: ${FONT_SIZE}px;
-      font-weight: 300;
+      font-weight: 800;
       fill: #000000;
       letter-spacing: ${LETTER_SPACING}px;
       text-anchor: start;
@@ -172,73 +146,69 @@ async function generateTitlePng(
   });
 
   const textBuffer = Buffer.from(resvg.render().asPng());
-
   const overlays: import('sharp').OverlayOptions[] = [];
 
   for (let index = 0; index < lines.length; index++) {
     const { text, emoji } = lines[index];
-    console.log(lines[index]);
-
-
     if (!emoji) continue;
 
-    try {
-      const emojiBuffer = await fetchTwemoji(emoji);
+    const emojiBuffer = await fetchTwemoji(emoji);
+    const emojiPng = await sharp(emojiBuffer)
+      .resize(EMOJI_SIZE, EMOJI_SIZE, { fit: 'contain' })
+      .png()
+      .toBuffer();
 
-      const emojiPng = await sharp(emojiBuffer)
-        .resize(EMOJI_SIZE, EMOJI_SIZE, {
-          fit: 'contain',
-        })
-        .png()
-        .toBuffer();
+    const textWidth = measureTextWidth(text.toUpperCase(), fontPath);
+    const left = Math.round(
+      TEXT_X + textWidth + (text.length > 0 ? EMOJI_GAP : 0),
+    );
+    const baseline = TEXT_Y + index * FONT_SIZE * LINE_HEIGHT;
+    const top = Math.round(baseline - EMOJI_SIZE + 8);
 
-      const textWidth = measureTextWidth(
-        text.toUpperCase(),
-        fontPath,
+    if (
+      left < 0 ||
+      left + EMOJI_SIZE > WIDTH ||
+      top < 0 ||
+      top + EMOJI_SIZE > HEIGHT
+    ) {
+      console.warn(
+        `Emoji "${emoji}" falls outside the title canvas on line ${index + 1}.`,
       );
-
-      const left = Math.round(
-        TEXT_X + textWidth + (text.length > 0 ? EMOJI_GAP : 0),
-      );
-
-      // Match the SVG's baseline and line spacing.
-      const baseline =
-        TEXT_Y + index * FONT_SIZE * LINE_HEIGHT;
-
-      const top = Math.round(
-        baseline - EMOJI_SIZE + 8,
-      );
-
-      if (
-        left < 0 ||
-        left + EMOJI_SIZE > WIDTH ||
-        top < 0 ||
-        top + EMOJI_SIZE > HEIGHT
-      ) {
-        console.warn(
-          `Emoji "${emoji}" falls outside the title canvas on line ${index + 1}.`,
-        );
-        continue;
-      }
-
-      overlays.push({
-        input: emojiPng,
-        left,
-        top,
-      });
-    } catch (error) {
-      console.error(`Failed to render emoji "${emoji}" on line ${index + 1}:`, error);
-      throw error
+      continue;
     }
+
+    overlays.push({ input: emojiPng, left, top });
   }
 
-  // Composite full-color emoji PNGs over the transparent text image.
-  await sharp(textBuffer)
-    .composite(overlays)
-    .png()
-    .toFile(outputPath);
+  await sharp(textBuffer).composite(overlays).png().toFile(outputPath);
+
+  const lineCount = Math.max(1, lines.length);
+  return Math.round(TEXT_Y + lineCount * FONT_SIZE * LINE_HEIGHT);
 }
 
+// Detect source video dimensions so we know exact scaled height and top edge on canvas.
+async function getVideoDimensions(
+  videoPath: string,
+): Promise<{ width: number; height: number }> {
+  const { stderr } = await execFileAsync(ffmpegPath!, [
+    '-i',
+    videoPath,
+    '-f',
+    'null',
+    '-',
+  ]).catch((err) => ({ stderr: err.stderr ?? '' }));
+
+  // Match e.g. "Video: h264 ..., 1280x720" or "1080x1920"
+  const match = stderr.match(/Video:[^\n]*?(\d{2,5})x(\d{2,5})/);
+  if (!match) {
+    throw new Error(`Could not detect video dimensions for ${videoPath}`);
+  }
+
+  return {
+    width: Number(match[1]),
+    height: Number(match[2]),
+  };
+}
 
 export async function processTextPipeline({
   videoPath,
@@ -249,24 +219,30 @@ export async function processTextPipeline({
 }) {
   console.log('RUNNING TEXT PIPELINE');
 
-  const parsedHook: { lines: string[] } = JSON.parse(hook);
-  const lineCount = Math.max(1, parsedHook.lines.length);
-  const textBottomInPng = Math.round(
-    TEXT_Y + lineCount * FONT_SIZE * LINE_HEIGHT,
-  );
-  const gapAboveVideo = 20;
-
   const tempDir = path.resolve('scripts', 'temp');
   const outputPath = path.resolve(tempDir, `temp_output_${Date.now()}.mp4`);
   const tempPngPath = path.resolve(tempDir, `temp_png_${Date.now()}.png`);
 
-  // Clamp y >= 10 so multi-line hooks on tall videos cannot clip past the top of the 1920px canvas.
-  const overlayYExpr = `max(10,(1920-ih)/2-${gapAboveVideo + textBottomInPng})`;
+  mkdirSync(tempDir, { recursive: true });
+
+  const { width: srcWidth, height: srcHeight } =
+    await getVideoDimensions(videoPath);
+
+  // FFmpeg scale=1080:-2 keeps even dimensions; compute matching scaled height in JS.
+  const rawScaledHeight = (CANVAS_WIDTH / srcWidth) * srcHeight;
+  const scaledHeight = Math.round(rawScaledHeight / 2) * 2;
+  const videoTopY = Math.round((CANVAS_HEIGHT - scaledHeight) / 2);
+
+  const textBottomInPng = await generateTitlePng(hook, tempPngPath);
+  const overlayY = Math.max(
+    10,
+    videoTopY - GAP_ABOVE_VIDEO - textBottomInPng,
+  );
 
   const filterGraph =
-    `[0:v]scale=1080:-1[scaled];` +
-    `[scaled]pad=1080:1920:(ow-iw)/2:(oh-ih)/2:white[canvas];` +
-    `[canvas][1:v]overlay=x=0:y='${overlayYExpr}'[outv]`;
+    `[0:v]scale=${CANVAS_WIDTH}:-2[scaled];` +
+    `[scaled]pad=${CANVAS_WIDTH}:${CANVAS_HEIGHT}:(ow-iw)/2:(oh-ih)/2:white[canvas];` +
+    `[canvas][1:v]overlay=x=0:y=${overlayY}[outv]`;
 
   const args = [
     '-i',
@@ -285,12 +261,10 @@ export async function processTextPipeline({
     outputPath,
   ];
 
-  mkdirSync(tempDir, { recursive: true });
-  await generateTitlePng(hook, tempPngPath);
   await execFileAsync(ffmpegPath!, args);
 
   unlinkSync(tempPngPath);
   unlinkSync(videoPath);
+
   return outputPath;
 }
-
