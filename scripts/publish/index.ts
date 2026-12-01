@@ -63,9 +63,18 @@ async function init() {
                     break;
             }
 
-            const selectedMinutes = Math.max(5, Math.round(Math.random() * 20))
-            const selectedHours = rotate(postingHours, Number(inputs.time.trim()))
-            await createSchedule({ hours: selectedHours, username: username, minutes: selectedMinutes })
+            // const selectedMinutes = Math.max(5, Math.round(Math.random() * 20))
+            // const selectedHours = rotate(postingHours, Number(inputs.time.trim()))
+            // await createSchedule({ hours: selectedHours, username: username, minutes: selectedMinutes })
+            let minutes = (new Date().getMinutes()) + 2
+            let hour = Number(time)
+            if (minutes > 60) {
+                minutes = 2
+                if (hour === 23) {
+                    hour = Number('00')
+                }
+            }
+            await createSchedule({ hours: Number(time), username: username, minutes: minutes })
             return
         } catch (_) {
             const minutes = (new Date().getMinutes()) + 5

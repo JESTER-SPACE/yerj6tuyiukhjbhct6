@@ -3163,6 +3163,7 @@ console.log(JSON.stringify({
     verdictmedia_1_instagram: '_oidc_session=WMw_5nqJhAFYXslG3EZHj6mu3EyXbrvcJ2-OLcNQDvJ',
     'pulsepointmedia.1_youtube': '_oidc_session=WMw_5nqJhAFYXslG3EZHj6mu3EyXbrvcJ2-OLcNQDvJ',
     Civicpulseconner_instagram: '_oidc_session=5gy5tf6zAMM5cPp7SFRI9l928Yt4OygzZHnFCc85gvF',
-    'polispace.1_youtube': '_oidc_session=8rms5pZJPwM8_tzpSTz6AVK0ldQjhXPS2lJcHON5w6e'
+    'polispace.1_youtube': '_oidc_session=8rms5pZJPwM8_tzpSTz6AVK0ldQjhXPS2lJcHON5w6e',
+    'opinion.arena_instagram':"_oidc_session=iOcEUyKcvT8sZPPYd72zBDPWbnmyLbtzcf52pSoYf-Z"
   }
 }))
