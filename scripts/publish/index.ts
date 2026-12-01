@@ -1,8 +1,7 @@
 import { EventPayload } from "./utils/types"
 import { initSchedule, createSchedule, deleteSchedule } from './schedule'
 import { createClient } from '@supabase/supabase-js'
-import { processCropPipeline } from '../edit/crop'
-import { retrive } from '../utils/retriveVideo'
+import { processVideoEditPipeline } from "../edit"
 import igPublish from './instagram'
 import ytPublish from './youtube'
 import fs from 'fs'
@@ -17,56 +16,6 @@ interface Video {
 }
 
 const db = createClient(process.env.SB_Url!, process.env.SB_Key!)
-
-let getVideoRetries = 0
-async function getVideo(id: string) {
-    console.log('GETTING VIDEO');
-
-    try {
-        const video = await retrive({ table: "editted_videos", autoDelete: true, download: true, id: id }) as { url: string; video_id: string; }
-
-        const { data: videoDescription, error } = await db
-            .from("video_descriptions")
-            .select("*")
-            .eq("video_id", id)
-            .limit(1)
-            .single()
-
-        if (error) {
-            console.log('DESCRIPTION ERROR');
-            console.log(error);
-            throw error
-        }
-
-        const { data: hook, error: hookError } = await db
-            .from("video_hooks")
-            .select("*")
-            .eq("video_id", id)
-            .limit(1)
-            .single()
-
-        if (hookError) {
-            console.log("HOOK ERROR");
-
-            console.log(hookError);
-            throw error
-        }
-        return { videoUrl: video.url, description: videoDescription.content, id: video.video_id, hook: hook }
-    } catch (error) {
-        getVideoRetries++
-        if (getVideoRetries === 3) {
-            throw error
-        }
-
-        return await new Promise<Video>((resolve) => {
-            setTimeout(async () => {
-                const result = await getVideo(id)
-                resolve(result)
-            }, 3000);
-        })
-    }
-}
-
 
 function rotate(list: any[], currentElement: any) {
     const currentIndex = list.indexOf(currentElement)
@@ -86,60 +35,60 @@ async function init() {
     const ytPostingHours = [18, 2]
     let postingHours: number[] = []
 
-    let videoId = ""
-
     console.log(`POSTING FOR ${username.toUpperCase()}`);
 
-    try {
-        if (time === 'init' && username === 'init' && jobId === 'init') {
-            await initSchedule()
-            await register()
-            return
-        }
 
-        const video = await processCropPipeline()
-        videoId = video.videoId
-
-        const { videoUrl, description, hook } = await getVideo(videoId)
-        console.log(videoUrl);
-
-        const title = JSON.parse(hook.hook)
-        let payload: any = {}
-        switch (true) {
-            case username.includes("instagram"):
-                payload = { url: videoUrl, key: key, description: description, title: title.lines.join(' ') }
-                postingHours = igPostingHours
-                await igPublish(payload)
-                break;
-            case username.includes("youtube"):
-                payload = { url: videoUrl, key: key, title: title.lines.join(' ') }
-                postingHours = ytPostingHours
-                await ytPublish(payload)
-                break;
-        }
-
-        if (time !== 'init' && username !== 'init') {
-            const selectedMinutes = Math.max(5, Math.round(Math.random() * 20))
-            const selectedHours = rotate(postingHours, Number(inputs.time.trim()))
-
-            await createSchedule({ hours: selectedHours, username: username, minutes: selectedMinutes })
-        }
-
-
+    if (time === 'init' && username === 'init' && jobId === 'init') {
+        await initSchedule()
+        await register()
+        return
     }
 
-    catch (error) {
-        const minutes = (new Date().getMinutes()) + 5
-        if (minutes < 60) {
+    const { videoUrl, description, hook } = await processVideoEditPipeline()
+
+    if (time !== 'init' && username !== 'init' && jobId !== "init") {
+        try {
+            const title = JSON.parse(hook!)
+            let payload: any = {}
+            switch (true) {
+                case username.includes("instagram"):
+                    payload = { url: videoUrl, key: key, description: description, title: title.lines.join(' ') }
+                    postingHours = igPostingHours
+                    await igPublish(payload)
+                    break;
+                case username.includes("youtube"):
+                    payload = { url: videoUrl, key: key, title: title.lines.join(' '), description: description }
+                    postingHours = ytPostingHours
+                    await ytPublish(payload)
+                    break;
+            }
+
+            // const selectedMinutes = Math.max(5, Math.round(Math.random() * 20))
+            // const selectedHours = rotate(postingHours, Number(inputs.time.trim()))
+            // await createSchedule({ hours: selectedHours, username: username, minutes: selectedMinutes })
+            let minutes = (new Date().getMinutes()) + 2
+            let hour = Number(time)
+            if (minutes > 60) {
+                minutes = 2
+                if (hour === 23) {
+                    hour = Number('00')
+                }
+            }
             await createSchedule({ hours: Number(time), username: username, minutes: minutes })
-        }
-    }
+            return
+        } catch (_) {
+            const minutes = (new Date().getMinutes()) + 5
+            if (minutes < 60) {
+                await createSchedule({ hours: Number(time), username: username, minutes: minutes })
+            } else {
+                const selectedMinutes = Math.max(5, Math.round(Math.random() * 20))
+                const selectedHours = rotate(postingHours, Number(inputs.time.trim()))
+                await createSchedule({ hours: selectedHours, username: username, minutes: selectedMinutes })
+                throw new Error(`COULD NOT POST FOR ${username.toUpperCase()}`);
+            }
+        } finally {
+            let apiJobId = 0
 
-    finally {
-
-        let apiJobId = 0
-
-        if (jobId !== 'init' && username !== 'init' && time !== 'init') {
             const { data, error } = await db.from("jobs")
                 .select("*")
                 .eq("id", jobId)
@@ -152,36 +101,11 @@ async function init() {
             }
 
             apiJobId = data.job_id
-        }
-
-
-        if (time !== 'init') {
             await deleteSchedule(`${apiJobId}`)
-        }
 
-        if (videoId) {
-            const { error } = await db
-                .from("video_descriptions")
-                .delete()
-                .eq("video_id", videoId)
-
-            if (error) {
-                console.log(error);
-                throw error
-            }
-
-
-            const { error: hookError } = await db
-                .from("video_hooks")
-                .delete()
-                .eq("video_id", videoId)
-
-            if (hookError) {
-                console.log(hookError);
-                throw error
-            }
         }
     }
+
 }
 
 init()

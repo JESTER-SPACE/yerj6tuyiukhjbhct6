@@ -1,22 +1,28 @@
-
 import { Resvg } from '@resvg/resvg-js';
 import { execFile } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
-import fs, { readFile } from 'fs/promises';
+import { mkdirSync, unlinkSync } from 'fs';
 import path from 'path';
 import { promisify } from 'util';
 import sharp from 'sharp';
 import fontkit from 'fontkit';
 
-import { retrive } from '../utils/retriveVideo';
-import { uploadVideo } from '../utils/upload';
-
 const execFileAsync = promisify(execFile);
 
-interface VideoHookRecord {
-  video_id: string;
-  url: string;
-  hook: string;
+type HighlightStyle = 'none' | 'yellow' | 'red' | 'yellow_pill' | 'red_pill';
+
+interface HookSegment {
+  text: string;
+  style: HighlightStyle;
+}
+
+interface StructuredHookLine {
+  segments: HookSegment[];
+  emoji: string | null;
+}
+
+interface StructuredHookPayload {
+  lines: StructuredHookLine[];
 }
 
 interface TextEmoji {
@@ -25,14 +31,30 @@ interface TextEmoji {
 }
 
 const WIDTH = 1080;
-const HEIGHT = 420;
+const HEIGHT = 520;
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
 const FONT_SIZE = 60;
 const LETTER_SPACING = 2;
-const LINE_HEIGHT = 1.05;
-const TEXT_X = 20;
+const LINE_HEIGHT = 1.12;
+const TEXT_X = 32;
 const TEXT_Y = 140;
 const EMOJI_SIZE = 64;
 const EMOJI_GAP = 12;
+const GAP_ABOVE_VIDEO = 24;
+const SCAN_START_Y = 320;
+const MAX_LINE_WIDTH = WIDTH - TEXT_X * 2; // 1016px safe printable width
+
+const STYLE_COLORS: Record<
+  HighlightStyle,
+  { fill: string; pillFill: string | null }
+> = {
+  none: { fill: '#ffffff', pillFill: null },
+  yellow: { fill: '#facc15', pillFill: null },
+  red: { fill: '#ef4444', pillFill: null },
+  yellow_pill: { fill: '#000000', pillFill: '#facc15' },
+  red_pill: { fill: '#ffffff', pillFill: '#ef4444' },
+};
 
 function escapeXml(text: string): string {
   return text
@@ -43,7 +65,6 @@ function escapeXml(text: string): string {
     .replace(/'/g, '&apos;');
 }
 
-// Extract trailing emoji sequences from a line.
 function splitTextAndEmoji(line: string): TextEmoji {
   const emojiRegex =
     /((?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?)*)+)$/u;
@@ -60,7 +81,6 @@ function splitTextAndEmoji(line: string): TextEmoji {
   };
 }
 
-// Convert an emoji into the Twemoji PNG filename.
 function getTwemojiCodepoints(emoji: string): string {
   return Array.from(emoji)
     .map((char) => char.codePointAt(0)!.toString(16))
@@ -68,15 +88,11 @@ function getTwemojiCodepoints(emoji: string): string {
     .join('-');
 }
 
-// Download the full-color Twemoji PNG.
 async function fetchTwemoji(emoji: string): Promise<Buffer> {
   const codepoints = getTwemojiCodepoints(emoji);
-
-  const url =
-    `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${codepoints}.png`;
+  const url = `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${codepoints}.png`;
 
   const response = await fetch(url);
-
   if (!response.ok) {
     throw new Error(
       `Failed to download emoji "${emoji}": HTTP ${response.status}. URL: ${url}`,
@@ -86,22 +102,8 @@ async function fetchTwemoji(emoji: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-// Measure text width using Fontkit.
-
-function measureTextWidth(text: string, fontPath: string): number {
+function measureTextWidth(text: string, font: fontkit.Font): number {
   if (!text) return 0;
-
-  const loadedFont = fontkit.openSync(fontPath);
-
-  // Handle FontCollection versus Font.
-  const font =
-    'unitsPerEm' in loadedFont
-      ? loadedFont
-      : loadedFont.fonts[0];
-
-  if (!font) {
-    throw new Error(`No usable font found at ${fontPath}`);
-  }
 
   const scale = FONT_SIZE / font.unitsPerEm;
   let advanceWidth = 0;
@@ -112,39 +114,271 @@ function measureTextWidth(text: string, fontPath: string): number {
   }
 
   const characterCount = Array.from(text).length;
-  const spacing =
-    Math.max(0, characterCount - 1) * LETTER_SPACING;
+  const spacing = Math.max(0, characterCount - 1) * LETTER_SPACING;
 
   return advanceWidth + spacing;
 }
 
+// Parse AI JSON or legacy { lines: string[] } and auto-wrap words by measured pixel width.
+function buildWrappedLines(
+  hookJson: string,
+  font: fontkit.Font,
+): { segments: HookSegment[]; emoji: string | null }[] {
+  const cleaned = hookJson
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const parsed = JSON.parse(cleaned) as
+    | StructuredHookPayload
+    | { lines: string[] };
+
+  if (!Array.isArray(parsed.lines) || parsed.lines.length === 0) {
+    throw new Error('Invalid hook JSON: missing non-empty "lines" array.');
+  }
+
+  // Flatten all segments and collect trailing emoji so we wrap strictly by pixel width.
+  const flatTokens: { word: string; style: HighlightStyle }[] = [];
+  let trailingEmoji: string | null = null;
+
+  for (const entry of parsed.lines) {
+    if (typeof entry === 'string') {
+      const { text, emoji } = splitTextAndEmoji(entry);
+      if (emoji) trailingEmoji = emoji;
+      for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+        flatTokens.push({ word: word.toUpperCase(), style: 'none' });
+      }
+      continue;
+    }
+
+    if (entry.emoji) {
+      trailingEmoji = entry.emoji;
+    }
+
+    for (const seg of entry.segments ?? []) {
+      if (typeof seg?.text !== 'string') continue;
+      const { text, emoji } = splitTextAndEmoji(seg.text);
+      if (emoji) trailingEmoji = emoji;
+      const style: HighlightStyle =
+        seg.style && seg.style in STYLE_COLORS ? seg.style : 'none';
+
+      for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+        flatTokens.push({ word: word.toUpperCase(), style });
+      }
+    }
+  }
+
+  const wrappedLines: { segments: HookSegment[]; emoji: string | null }[] = [];
+  let currentLineTokens: { word: string; style: HighlightStyle }[] = [];
+  let currentWidth = 0;
+  const spaceWidth = measureTextWidth(' ', font);
+
+  for (let i = 0; i < flatTokens.length; i++) {
+    const token = flatTokens[i];
+    const isLastToken = i === flatTokens.length - 1;
+    const wordWidth = measureTextWidth(token.word, font);
+    const addedWidth =
+      currentLineTokens.length === 0 ? wordWidth : spaceWidth + wordWidth;
+
+    // Reserve space for the emoji if this is the final word.
+    const emojiReserve =
+      isLastToken && trailingEmoji ? EMOJI_GAP + EMOJI_SIZE : 0;
+
+    if (
+      currentLineTokens.length > 0 &&
+      currentWidth + addedWidth + emojiReserve > MAX_LINE_WIDTH
+    ) {
+      wrappedLines.push({
+        segments: mergeAdjacentTokens(currentLineTokens),
+        emoji: null,
+      });
+      currentLineTokens = [token];
+      currentWidth = wordWidth;
+    } else {
+      currentLineTokens.push(token);
+      currentWidth += addedWidth;
+    }
+  }
+
+  if (currentLineTokens.length > 0 || trailingEmoji) {
+    wrappedLines.push({
+      segments:
+        currentLineTokens.length > 0
+          ? mergeAdjacentTokens(currentLineTokens)
+          : [{ text: '', style: 'none' }],
+      emoji: trailingEmoji,
+    });
+  }
+
+  return wrappedLines;
+}
+
+// Merge consecutive words that share the same highlight style into clean segments.
+function mergeAdjacentTokens(
+  tokens: { word: string; style: HighlightStyle }[],
+): HookSegment[] {
+  const segments: HookSegment[] = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const { word, style } = tokens[i];
+    const hasNext = i < tokens.length - 1;
+
+    if (segments.length > 0 && segments[segments.length - 1].style === style) {
+      segments[segments.length - 1].text +=
+        (segments[segments.length - 1].text.endsWith(' ') ? '' : ' ') +
+        word +
+        (hasNext ? ' ' : '');
+    } else {
+      segments.push({
+        text: word + (hasNext ? ' ' : ''),
+        style,
+      });
+    }
+  }
+
+  return segments;
+}
+
+async function getContentBottomY(pngBuffer: Buffer): Promise<number> {
+  const { data, info } = await sharp(pngBuffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width, height, channels } = info;
+  for (let y = height - 1; y >= 0; y--) {
+    const rowStart = y * width * channels;
+    for (let x = 0; x < width; x++) {
+      const alpha = data[rowStart + x * channels + 3];
+      if (alpha > 10) {
+        return y + 1;
+      }
+    }
+  }
+
+  return HEIGHT;
+}
+
+async function detectVideoTopY(
+  videoPath: string,
+  tempFramePath: string,
+): Promise<number> {
+  await execFileAsync(ffmpegPath!, [
+    '-ss',
+    '00:00:01',
+    '-i',
+    videoPath,
+    '-frames:v',
+    '1',
+    '-vf',
+    `scale=${CANVAS_WIDTH}:-2,pad=${CANVAS_WIDTH}:${CANVAS_HEIGHT}:(ow-iw)/2:(oh-ih)/2:white`,
+    '-y',
+    tempFramePath,
+  ]);
+
+  const { data, info } = await sharp(tempFramePath)
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width, height, channels } = info;
+
+  for (let y = Math.min(SCAN_START_Y, height - 1); y < height; y++) {
+    const rowStart = y * width * channels;
+    let nonUniformPixels = 0;
+
+    const startX = Math.floor(width * 0.15);
+    const endX = Math.floor(width * 0.85);
+    const stepX = 4;
+
+    for (let x = startX; x < endX; x += stepX) {
+      const idx = rowStart + x * channels;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+
+      const isNearWhite = r > 242 && g > 242 && b > 242;
+      const isNearBlack = r < 15 && g < 15 && b < 15;
+      const channelSpread = Math.max(r, g, b) - Math.min(r, g, b);
+
+      if ((!isNearWhite && !isNearBlack) || channelSpread > 20) {
+        nonUniformPixels++;
+      }
+    }
+
+    if (nonUniformPixels >= 12) {
+      return y;
+    }
+  }
+
+  return Math.round(CANVAS_HEIGHT * 0.35);
+}
 
 async function generateTitlePng(
   hookJson: string,
   outputPath: string,
-): Promise<void> {
-  const hook: { lines: string[] } = JSON.parse(hookJson);
+): Promise<number> {
+  const fontPath = path.resolve('fonts', 'InterDisplay-ExtraBold.ttf');
+  const loadedFont = fontkit.openSync(fontPath);
+  const font = 'unitsPerEm' in loadedFont ? loadedFont : loadedFont.fonts[0];
 
-  const fontPath = path.resolve(
-    'fonts',
-    'InterDisplay-ExtraBold.ttf',
-  );
+  if (!font) {
+    throw new Error(`No usable font found at ${fontPath}`);
+  }
 
-  await fs.access(fontPath);
+  const lines = buildWrappedLines(hookJson, font);
 
-  const lines = hook.lines.map((line) =>
-    splitTextAndEmoji(line),
-  );
+  const pillRects: string[] = [];
+  const tspanLines: string[] = [];
+  const lineEndMetrics: {
+    lineIndex: number;
+    endX: number;
+    hasText: boolean;
+    emoji: string | null;
+  }[] = [];
 
-  // Render text only. Emojis will be added as colored PNGs.
-  const tspanLines = lines
-    .map(({ text }, index) => {
-      const safeText = escapeXml(text.toUpperCase());
-      const dy = index === 0 ? '0' : `${LINE_HEIGHT}em`;
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const { segments, emoji } = lines[lineIndex];
+    const baseline = TEXT_Y + lineIndex * FONT_SIZE * LINE_HEIGHT;
+    let cursorX = TEXT_X;
+    let combinedLineText = '';
 
-      return `<tspan x="${TEXT_X}" dy="${dy}">${safeText}</tspan>`;
-    })
-    .join('');
+    const segTspans = segments
+      .map((seg, segIndex) => {
+        const upperText = seg.text.toUpperCase();
+        const styleSpec = STYLE_COLORS[seg.style] ?? STYLE_COLORS.none;
+        const segWidth = measureTextWidth(upperText, font);
+
+        if (styleSpec.pillFill && upperText.trim().length > 0) {
+          const trimmedWidth = measureTextWidth(upperText.trimEnd(), font);
+          const pillX = Math.max(0, Math.round(cursorX - 6));
+          const pillY = Math.round(baseline - FONT_SIZE * 0.82);
+          const pillW = Math.round(trimmedWidth + 12);
+          const pillH = Math.round(FONT_SIZE * 1.05);
+          pillRects.push(
+            `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="8" fill="${styleSpec.pillFill}"/>`,
+          );
+        }
+
+        cursorX += segWidth;
+        combinedLineText += upperText;
+
+        const safeText = escapeXml(upperText);
+        if (segIndex === 0) {
+          const dy = lineIndex === 0 ? '0' : `${LINE_HEIGHT}em`;
+          return `<tspan x="${TEXT_X}" dy="${dy}" fill="${styleSpec.fill}">${safeText}</tspan>`;
+        }
+        return `<tspan fill="${styleSpec.fill}">${safeText}</tspan>`;
+      })
+      .join('');
+
+    tspanLines.push(segTspans);
+    lineEndMetrics.push({
+      lineIndex,
+      endX: cursorX,
+      hasText: combinedLineText.trim().length > 0,
+      emoji,
+    });
+  }
 
   const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="${WIDTH}" height="${HEIGHT}"
@@ -155,13 +389,13 @@ async function generateTitlePng(
     text {
       font-family: "Inter Display", sans-serif;
       font-size: ${FONT_SIZE}px;
-      font-weight: 300;
-      fill: #000000;
+      font-weight: 800;
       letter-spacing: ${LETTER_SPACING}px;
       text-anchor: start;
     }
   </style>
-  <text x="${TEXT_X}" y="${TEXT_Y}">${tspanLines}</text>
+  ${pillRects.join('\n  ')}
+  <text x="${TEXT_X}" y="${TEXT_Y}">${tspanLines.join('')}</text>
 </svg>`;
 
   const resvg = new Resvg(svgContent, {
@@ -174,90 +408,80 @@ async function generateTitlePng(
   });
 
   const textBuffer = Buffer.from(resvg.render().asPng());
-
   const overlays: import('sharp').OverlayOptions[] = [];
 
-  for (let index = 0; index < lines.length; index++) {
-    const { text, emoji } = lines[index];
-    console.log(lines[index]);
-
-
+  for (const { lineIndex, endX, hasText, emoji } of lineEndMetrics) {
     if (!emoji) continue;
 
-    try {
-      const emojiBuffer = await fetchTwemoji(emoji);
+    const emojiBuffer = await fetchTwemoji(emoji);
+    const emojiPng = await sharp(emojiBuffer)
+      .resize(EMOJI_SIZE, EMOJI_SIZE, { fit: 'contain' })
+      .png()
+      .toBuffer();
 
-      const emojiPng = await sharp(emojiBuffer)
-        .resize(EMOJI_SIZE, EMOJI_SIZE, {
-          fit: 'contain',
-        })
-        .png()
-        .toBuffer();
+    const left = Math.round(endX + (hasText ? EMOJI_GAP : 0));
+    const baseline = TEXT_Y + lineIndex * FONT_SIZE * LINE_HEIGHT;
+    const top = Math.round(baseline - EMOJI_SIZE + 8);
 
-      const textWidth = measureTextWidth(
-        text.toUpperCase(),
-        fontPath,
+    if (
+      left < 0 ||
+      left + EMOJI_SIZE > WIDTH ||
+      top < 0 ||
+      top + EMOJI_SIZE > HEIGHT
+    ) {
+      console.warn(
+        `Emoji "${emoji}" falls outside the title canvas on line ${lineIndex + 1}.`,
       );
-
-      const left = Math.round(
-        TEXT_X + textWidth + (text.length > 0 ? EMOJI_GAP : 0),
-      );
-
-      // Match the SVG's baseline and line spacing.
-      const baseline =
-        TEXT_Y + index * FONT_SIZE * LINE_HEIGHT;
-
-      const top = Math.round(
-        baseline - EMOJI_SIZE + 8,
-      );
-
-      if (
-        left < 0 ||
-        left + EMOJI_SIZE > WIDTH ||
-        top < 0 ||
-        top + EMOJI_SIZE > HEIGHT
-      ) {
-        console.warn(
-          `Emoji "${emoji}" falls outside the title canvas on line ${index + 1}.`,
-        );
-        continue;
-      }
-
-      overlays.push({
-        input: emojiPng,
-        left,
-        top,
-      });
-    } catch (error) {
-      console.error(`Failed to render emoji "${emoji}" on line ${index + 1}:`, error);
-      throw error
+      continue;
     }
+
+    overlays.push({ input: emojiPng, left, top });
   }
 
-  // Composite full-color emoji PNGs over the transparent text image.
-  await sharp(textBuffer)
+  const finalPngBuffer = await sharp(textBuffer)
     .composite(overlays)
     .png()
-    .toFile(outputPath);
+    .toBuffer();
+
+  await sharp(finalPngBuffer).toFile(outputPath);
+  return getContentBottomY(finalPngBuffer);
 }
 
-let retries = 0
-export async function processTextPipeline(
-  inputPath: string,
-  id: string,
-): Promise<void> {
+export async function processTextPipeline({
+  videoPath,
+  hook,
+}: {
+  videoPath: string;
+  hook: string;
+}) {
   console.log('RUNNING TEXT PIPELINE');
+
   const tempDir = path.resolve('scripts', 'temp');
-  const outputPath = path.resolve(tempDir, `temp_output_${Date.now()}.mp4`);
-  const tempPngPath = path.resolve(tempDir, `temp_png_${Date.now()}.png`);
+  const now = Date.now();
+  const outputPath = path.resolve(tempDir, `temp_output_${now}.mp4`);
+  const tempPngPath = path.resolve(tempDir, `temp_png_${now}.png`);
+  const tempFramePath = path.resolve(tempDir, `temp_frame_${now}.png`);
+
+  mkdirSync(tempDir, { recursive: true });
+
+  const videoTopY = await detectVideoTopY(videoPath, tempFramePath);
+  const contentBottomY = await generateTitlePng(hook, tempPngPath);
+
+  const overlayY = Math.max(
+    10,
+    videoTopY - GAP_ABOVE_VIDEO - contentBottomY,
+  );
+
+  console.log({ videoTopY, contentBottomY, overlayY });
+
   const filterGraph =
-    '[0:v]scale=1080:-1[scaled];' +
-    '[scaled]pad=1080:1920:(ow-iw)/2:(oh-ih)/2:white[canvas];' +
-    '[canvas][1:v]overlay=x=0:y=150[outv]';
+    `[0:v]scale=${CANVAS_WIDTH}:-2[scaled];` +
+    `[scaled]pad=${CANVAS_WIDTH}:${CANVAS_HEIGHT}:(ow-iw)/2:(oh-ih)/2:white[canvas];` +
+    `[canvas][1:v]overlay=x=0:y=${overlayY}[outv]`;
 
   const args = [
     '-i',
-    inputPath,
+    videoPath,
     '-i',
     tempPngPath,
     '-filter_complex',
@@ -270,48 +494,15 @@ export async function processTextPipeline(
     'copy',
     '-y',
     outputPath,
-  ]
+  ];
+
+  await execFileAsync(ffmpegPath!, args);
 
   try {
-    const video = await retrive({ table: 'video_hooks', id: id }) as VideoHookRecord;
-    await fs.mkdir(tempDir, { recursive: true });
-    await generateTitlePng(video.hook, tempPngPath);
-    await execFileAsync(ffmpegPath!, args);
-    const buffer = await readFile(outputPath);
-    const fileName = path.basename(outputPath);
-    const file = new File(
-      [new Uint8Array(buffer)],
-      fileName,
-      {
-        type: 'application/octet-stream',
-        lastModified: Date.now(),
-      },
-    );
-    await uploadVideo({
-      table: 'editted_videos',
-      storageUpload: true,
-      file,
-      id,
-    });
+    unlinkSync(tempFramePath);
+  } catch {}
+  unlinkSync(tempPngPath);
+  unlinkSync(videoPath);
 
-    console.log('Video generated successfully at:', outputPath);
-  }
-  catch (error) {
-    retries++
-    if (retries < 3) {
-      await new Promise<void>((resolve) => {
-        setTimeout(async () => {
-          await processTextPipeline(inputPath, id)
-          resolve()
-        }, 3000);
-      })
-    }
-    console.log(error);
-    throw new Error("COULD NOT SUCESSFULLY EXECUTE TEXT PIPELINE");
-  }
-  finally {
-    await fs.unlink(tempPngPath).catch(() => { });
-    await fs.unlink(inputPath).catch(() => { });
-    await fs.unlink(outputPath).catch(() => { });
-  }
+  return outputPath;
 }

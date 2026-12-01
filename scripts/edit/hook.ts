@@ -1,12 +1,11 @@
 import path from 'path';
-import fsPromises from 'fs/promises';
+import { readFileSync, mkdirSync } from 'fs';
 import { createClient } from '@supabase/supabase-js';
 import { sendToAI } from '../ai/chat';
 
 const db = createClient(process.env.SB_Url!, process.env.SB_Key!)
 
 function wrapText(text: string, maxCharsPerLine: number = 26): string {
-
   const words = text.trim().replace('.', '').split(/\s+/)
   const resultLines: string[] = [];
   let line = ""
@@ -35,109 +34,122 @@ function wrapText(text: string, maxCharsPerLine: number = 26): string {
 
 
 
-export async function processHookPipeline(tempFilePath: string, id: string) {
+export async function processHookPipeline({ videoPath, platform }: { videoPath: string, platform: "youtube" | "instagram" }) {
   console.log('RUNNING HOOK PIPELINE');
+
   const hookPromptFilePath = path.resolve("scripts/ai/prompts/onScreenTextPrompt.txt")
   const hookSelectionPromptFilePath = path.resolve("scripts/ai/prompts/hookSelectionPrompt.txt")
   const videoDescriptionPromptFilePath = path.resolve("scripts/ai/prompts/videoDescriptionPrompt.txt")
+  const wordHighlightPromptFilePath = path.resolve("scripts/ai/prompts/wordHighlightPrompt.txt")
   const tempDir = path.resolve("scripts", 'temp');
 
-  let getResourcesRetries = 0
-  const getResources = async () => {
-    try {
-      const hookPromptFile = await fsPromises.readFile(hookPromptFilePath)
-      const hookPrompt = hookPromptFile.toString()
-      const videoDescriptionPromptFile = await fsPromises.readFile(videoDescriptionPromptFilePath)
-      const videoDescriptionPrompt = videoDescriptionPromptFile.toString()
-      const hookSelectionPromptFile = await fsPromises.readFile(hookSelectionPromptFilePath)
-      const hookSelectionPrompt = hookSelectionPromptFile.toString()
-      await fsPromises.mkdir(tempDir, { recursive: true });
-      return { hookPrompt: hookPrompt, videoDescriptionPrompt: videoDescriptionPrompt, hookSelectionPrompt: hookSelectionPrompt }
-    } catch (error) {
-      getResourcesRetries++
-      if (getResourcesRetries === 3) {
-        throw error
-      }
+  const hookPromptFile = readFileSync(hookPromptFilePath)
+  const hookPrompt = hookPromptFile.toString()
+  const videoDescriptionPromptFile = readFileSync(videoDescriptionPromptFilePath)
+  const videoDescriptionPrompt = videoDescriptionPromptFile.toString()
+  const hookSelectionPromptFile = readFileSync(hookSelectionPromptFilePath)
+  const hookSelectionPrompt = hookSelectionPromptFile.toString()
+  const wordHighlightPromptFile = readFileSync(wordHighlightPromptFilePath)
+  const wordHighlightPrompt = wordHighlightPromptFile.toString()
+  const result = { hook: "", description: "" }
+  mkdirSync(tempDir, { recursive: true })
+  const copyRightDiscliamer = `
+This video is shared for commentary, entertainment, and informational purposes. It features content from the original creator and is intended to highlight interesting moments, discussions, and perspectives.
+Disclaimer: This is an independent, unofficial channel and is not affiliated with, endorsed by, or operated by the original creator. All original content belongs to its respective owners. Credit belongs to the original creator.
+Our goal is to present engaging moments in a concise format for viewers to enjoy and discover the original content.
+For original content, please visit the creator's official channels.
+If you are the rights holder and have any concerns regarding the use of your content, please contact us.
+#debate #politics #shorts
+  `
 
-      return await new Promise<any>((resolve) => {
-        setTimeout(async () => {
-          const data = await getResources()
-          resolve(data)
-        }, 5000)
-      })
-    }
-  }
+  let retries = 0
+  const jobsQueue: Promise<any>[] = []
 
-  const { hookPrompt, videoDescriptionPrompt, hookSelectionPrompt } = await getResources()
-
-
-  let onScreenTextRetries = 0
-  let onScreenTextRetriesDelay = 5000
   const getOnscreenText = async function name() {
-    try {
-      const onScreenTextResponse = await sendToAI({
-        prompt: hookPrompt,
-        filePath: tempFilePath
-      })
+    const onScreenTextResponse = await sendToAI({
+      prompt: hookPrompt,
+      filePath: videoPath
+    })
 
-      const onScreenTextSelectResponse = await sendToAI({
-        prompt: hookSelectionPrompt.replace('{{TITLES}}', onScreenTextResponse.content),
-        filePath: tempFilePath
-      })
+    const onScreenTextSelectResponse = await sendToAI({
+      prompt: hookSelectionPrompt.replace('{{TITLES}}', onScreenTextResponse.content),
+      filePath: videoPath
+    })
 
-      const onScreenTextSearch = onScreenTextSelectResponse.content.match(/^.+?\s[^\w.\s]{2,}$/m)
+    const onScreenTextSearch = onScreenTextSelectResponse.content.match(/^.+?\s[^\w.\s]{2,}$/m)
 
-      if (!onScreenTextSearch) {
+    if (!onScreenTextSearch) {
+      retries++
+      if (retries >= 4) {
         throw new Error("OnScreenText Does Not Match");
       }
+      await getOnscreenText()
+      return
+    }
 
-      const onScreenText = wrapText(onScreenTextSearch[0])
-      console.log(onScreenText);
+    const highlightedHookResponse = await sendToAI({
+      prompt: wordHighlightPrompt.replace('<INSERT_HOOK_TEXT>', onScreenTextSearch[0]),
+      filePath: videoPath
+    })
 
-      const { error } = await db.from("video_hooks")
-        .insert([{
-          video_id: id,
-          hook: onScreenText
-        }])
-
-      if (error) {
-        console.log(error);
-        throw error
+    let parsedHook: unknown = null
+    try {
+      const cleanedJson = highlightedHookResponse.content
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+      parsedHook = JSON.parse(cleanedJson)
+      if (
+        typeof parsedHook !== 'object' ||
+        parsedHook === null ||
+        !Array.isArray((parsedHook as { lines?: unknown }).lines) ||
+        (parsedHook as { lines: unknown[] }).lines.length === 0
+      ) {
+        parsedHook = null
+      } else {
+        result.hook = JSON.stringify(parsedHook)
       }
+    } catch {
+      parsedHook = null
+    }
 
-    } catch (error) {
-      if (onScreenTextRetries === 3) {
-        if (onScreenTextRetriesDelay < 60000) {
-          onScreenTextRetriesDelay += 5000
-        } else {
-          throw error
-        }
+    if (!parsedHook) {
+      retries++
+      if (retries >= 4) {
+        throw new Error("WordHighlight JSON Does Not Match");
       }
+      await getOnscreenText()
+      return
+    }
 
-      onScreenTextRetries++
+    retries = 0
+  }
 
-      return await new Promise<any>((resolve) => {
-        setTimeout(async () => {
-          const data = await getOnscreenText()
-          resolve(data)
-        }, onScreenTextRetriesDelay)
-      })
+
+  const getDescription = async () => {
+    const descriptionResponse = await sendToAI({
+      prompt: videoDescriptionPrompt,
+      filePath: videoPath
+    })
+
+    switch (platform) {
+      case 'instagram':
+        result.description = descriptionResponse.content
+        break;
+      case 'youtube':
+        result.description = copyRightDiscliamer
+        break;
     }
   }
 
-  await getOnscreenText()
+  jobsQueue.push(getOnscreenText())
+  jobsQueue.push(getDescription())
 
-  const descriptionResponse = await sendToAI({
-    prompt: videoDescriptionPrompt,
-    filePath: tempFilePath
-  })
+  await Promise.all(jobsQueue)
 
-  const { error } = await db.from("video_descriptions")
-    .insert([{ video_id: id, content: descriptionResponse.content }])
-
-  if (error) {
-    throw error
+  if (!result.hook || !result.description) {
+    throw new Error("Hook PipeLine Failed TO Execute");
   }
-  await fsPromises.unlink(tempFilePath).catch(() => { });
 
+  return result
 }

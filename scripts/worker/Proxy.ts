@@ -16,10 +16,6 @@ interface ServerCred {
     auth: string
 }
 
-let selectedServer: ServerCred
-
-
-
 let lastUsed = -1
 export function selectKey(list: { keys: string[] }) {
     lastUsed++
@@ -30,17 +26,16 @@ export function selectKey(list: { keys: string[] }) {
 }
 
 
-
-/**
- * Robust helper to locate an operational TLS proxy endpoint.
- */
-let isServerSeachStarted = false
-async function getProxySocket(): Promise<tls.TLSSocket> {
+async function getProxySocket(): Promise<{ proxySocket?: tls.TLSSocket, selectedServer?: ServerCred, provider?: string }> {
+    const providers = ['pv-xxx', 'tv-xxx']
+    let selectedProvider = providers[Math.floor(Math.random() * providers.length)]
     console.log(`🌐 NEW IP LOADING... 🌐 \n`);
+
+    const connectInfo: { proxySocket?: tls.TLSSocket, selectedServer?: ServerCred, provider: string } = { provider: selectedProvider }
 
     const { data: lists, error } = await db.from('serverlists')
         .select("*")
-        .eq("id", 'tv-xxx')
+        .eq("id", selectedProvider)
         .limit(1)
         .single<{ data: string }>()
 
@@ -50,7 +45,7 @@ async function getProxySocket(): Promise<tls.TLSSocket> {
     const serverList: { servers: ServerCred[] } = JSON.parse(lists.data)
     const start = Math.floor(Math.random() * (serverList.servers.length - 1))
     let server = serverList.servers[start]
-    
+
     function rotate(list: ServerCred[], currentElement: ServerCred) {
         const currentIndex = list.indexOf(currentElement)
 
@@ -75,7 +70,8 @@ async function getProxySocket(): Promise<tls.TLSSocket> {
 
                 socket.on("secureConnect", () => {
                     socket.setTimeout(0);
-                    selectedServer = server
+                    connectInfo.selectedServer = server
+                    // selectedServer = server
                     resolve(socket);
                 })
 
@@ -95,7 +91,11 @@ async function getProxySocket(): Promise<tls.TLSSocket> {
         }
     }
 
-    return await testServer()
+    const socket = await testServer()
+    connectInfo.proxySocket = socket
+
+
+    return connectInfo
 }
 
 function buildConnectRequst({ authHeader, targetHost, targetPort }: { authHeader: string, targetHost: string, targetPort: number }) {
@@ -106,27 +106,26 @@ function buildConnectRequst({ authHeader, targetHost, targetPort }: { authHeader
         `\r\n`;
 }
 
-/**
- * Custom HTTPS Agent subclass to properly override the createConnection method.
- * Built-in proxy authentication via hardcoded credentials.
- */
 let retried = false
 export class ProxyAgent extends HttpsAgent {
 
     // Overriding the class method instead of passing it as a constructor option
     override createConnection(options: any, callback?: (err: Error | null, socket?: any) => void): any {
+
         const connectionOpts = options as ConnectionOptions;
         let connectResponse = "";
+
         const hanleRequest = async () => {
-            let proxySocket = await getProxySocket()
-            const authHeader = `Proxy-Authorization: Basic ${selectedServer.auth}\r\n`
+            let { proxySocket, selectedServer, provider } = await getProxySocket()
+
+            const authHeader = `Proxy-Authorization: Basic ${selectedServer?.auth}\r\n`
             const targetHost = connectionOpts.host;
             const targetPort = connectionOpts.port || 443;
 
             // Build the HTTP CONNECT request injection string
             const connectRequest = buildConnectRequst({ authHeader: authHeader, targetHost: targetHost, targetPort: targetPort })
 
-            proxySocket.write(connectRequest);
+            proxySocket?.write(connectRequest);
 
             const onData = async (chunk: Buffer) => {
                 connectResponse += chunk.toString("utf8");
@@ -135,7 +134,7 @@ export class ProxyAgent extends HttpsAgent {
                     switch (true) {
                         case connectResponse.startsWith("HTTP/1.1 200"):
                         case connectResponse.startsWith("HTTP/1.0 200"):
-                            proxySocket.off("data", onData);
+                            proxySocket?.off("data", onData);
                             const secureTargetSocket = tls.connect({
                                 socket: proxySocket,
                                 servername: targetHost
@@ -150,13 +149,13 @@ export class ProxyAgent extends HttpsAgent {
                             });
                             break;
 
-                        case connectResponse.startsWith("HTTP/1.0 407") && !retried:
-                        case connectResponse.startsWith("HTTP/1.1 407") && !retried:
+                        case connectResponse.startsWith("HTTP/1.0 407") && !retried && provider === 'tv-xxx':
+                        case connectResponse.startsWith("HTTP/1.1 407") && !retried && provider === 'tv-xxx':
                             await setProxyCreds()
 
                             const { data: lists, error } = await db.from('serverlists')
                                 .select("*")
-                                .eq("id", 'tv-xxx')
+                                .eq("id", provider)
                                 .limit(1)
                                 .single<{ data: string }>()
 
@@ -167,27 +166,27 @@ export class ProxyAgent extends HttpsAgent {
 
                             for (let i = 0; i < serverList.servers.length; i++) {
                                 const server = serverList.servers[i];
-                                if (server.host === selectedServer.host) {
+                                if (server.host === selectedServer?.host) {
                                     selectedServer.auth = server.auth
                                     const authHeader = `Proxy-Authorization: Basic ${selectedServer.auth}\r\n`
                                     const connectRequest = buildConnectRequst({ authHeader: authHeader, targetHost: targetHost, targetPort: targetPort })
-                                    proxySocket.off("data", onData)
+                                    proxySocket?.off("data", onData)
                                     connectResponse = ""
-                                    proxySocket.on("data", onData)
-                                    proxySocket.write(connectRequest)
+                                    proxySocket?.on("data", onData)
+                                    proxySocket?.write(connectRequest)
                                     break
                                 }
                             }
                             retried = true
                             break;
                         default:
-                            proxySocket.off("data", onData);
+                            proxySocket?.off("data", onData);
                             if (callback) callback(new Error(`Proxy handshake failed:\n${connectResponse}`));
 
                     }
                 }
             };
-            proxySocket.on("data", onData);
+            proxySocket?.on("data", onData);
         }
 
         hanleRequest()
