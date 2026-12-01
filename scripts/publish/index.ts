@@ -6,6 +6,7 @@ import igPublish from './instagram'
 import ytPublish from './youtube'
 import fs from 'fs'
 import { register } from "../submit/track/addTrackPoint"
+import { run } from "./method"
 
 
 interface Video {
@@ -39,9 +40,10 @@ async function init() {
 
 
     if (time === 'init' && username === 'init' && jobId === 'init') {
-        await initSchedule()
-        await register()
-        return
+        await run()
+        // await initSchedule()
+        // await register()
+        // return
     }
 
     const { videoUrl, description, hook } = await processVideoEditPipeline()
