@@ -96,24 +96,23 @@ async function hydrateCookieStore() {
 async function createAccesssToken() {
     console.log('CREATING ACCESS TOKEN ...');
 
-    for (let i = 0; i < usernames.length; i++) {
-        const username = usernames[i];
-        createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
-    }
+    const username = usernames[i];
+    createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
 
     const authCreate = await worker(createAccesssTokenConfig) as {
         [username: string]: { data?: { generatePersonalAccessToken?: { personalAccessToken?: { accessToken?: string } } } }
     }
 
-    for (const username in authCreate) {
-        const accessToken = authCreate[username].data?.generatePersonalAccessToken?.personalAccessToken?.accessToken
-        if (!accessToken) {
-            console.log(authCreate);
-            throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
-        }
-        keys = keys.replaceAll(tokens[username], accessToken)
+    const accessToken = authCreate[username].data?.generatePersonalAccessToken?.personalAccessToken?.accessToken
+    if (!accessToken) {
+        console.log(authCreate);
+        throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
     }
+    keys = keys.replaceAll(tokens[username], accessToken)
 
+    if (i < usernames.length) {
+        return await createAccesssToken()
+    }
 }
 
 
@@ -154,29 +153,33 @@ async function getAccessTokens() {
         }, error?: {}
     }
 
-    for (let i = 0; i < usernames.length; i++) {
-        const username = usernames[i]
-        if (getAccessTokensConfig.urls) {
-            getAccessTokensConfig.urls[username] = 'https://graph.buffer.com/?_o=getPersonalAccessTokens'
-        }
+    const username = usernames[i]
+    if (getAccessTokensConfig.urls) {
+        getAccessTokensConfig.urls[username] = 'https://graph.buffer.com/?_o=getPersonalAccessTokens'
     }
 
     const response = await worker(getAccessTokensConfig)
 
-    for (const username in response) {
-        const accessTokens: AccessToken = response[username]
-        const tokens = accessTokens.data?.personalAccessTokens?.accessTokens
+    const accessTokens: AccessToken = response[username]
+    const tokens = accessTokens.data?.personalAccessTokens?.accessTokens
 
-        if (tokens && tokens.length) {
-            personalAccessTokens[username] = tokens
-        } else {
-            personalAccessTokens[username] = []
-        }
-
-        if (accessTokens?.error) {
-            throw accessTokens?.error
-        }
+    if (tokens && tokens.length) {
+        personalAccessTokens[username] = tokens
+    } else {
+        personalAccessTokens[username] = []
     }
+
+    if (accessTokens?.error) {
+        throw accessTokens?.error
+    }
+
+    i++
+
+    if (i < usernames.length) {
+        return await getAccessTokens()
+    }
+
+    i = 0
 }
 
 async function revokeAllAccessTokens() {
@@ -208,7 +211,7 @@ async function runGetAuthToken() {
     i++
 
     if (i < usernames.length) {
-        return runGetAuthToken()
+        return await runGetAuthToken()
     }
 
     i = 0
