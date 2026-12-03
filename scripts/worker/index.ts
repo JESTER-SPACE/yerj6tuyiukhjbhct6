@@ -117,10 +117,10 @@ export async function worker({ requestConfig, direct, urls, resolverAction, reso
                         Array.isArray(headers["set-cookie"]) ? headers["set-cookie"] : [headers["set-cookie"]]
                     );
                 }
+                    console.log(response.headers);
 
                 const rawRedirect = foundRedirect?.length ? decodeHtmlEntities(foundRedirect[0]).trim() : headers.location;
                 if (redirectCount[mainKey] < maxRedirect && rawRedirect) {
-                    console.log(response.headers);
                     isRedirect = true;
                     redirectCount[mainKey]++;
                     return resolveUrl(currentUrl, rawRedirect);
