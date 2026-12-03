@@ -82,7 +82,6 @@ function sortAuth() {
             authGroups[token] = []
         }
         authGroups[token].push(username)
-        break
     }
 }
 
