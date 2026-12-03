@@ -34,11 +34,8 @@ const getAuthTokenConfig: WorkerConfig = {
 
         if (!cookies || !Object.keys(cookies).includes("buffer_access_token")) {
             console.log(cookies);
-            console.log(key);
-            
-            
             throw new Error("Access Token Not Found");
-            
+
         }
     }
 
@@ -198,17 +195,20 @@ async function revokeAllAccessTokens() {
     }
 }
 
+let i = 0
 async function runGetAuthToken() {
     console.log('GETTING AUTH TOKENS');
-    
-    for (let i = 0; i < usernames.length; i++) {
-        const username = usernames[i]
-        if (getAuthTokenConfig.urls) {
-            getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
-        }
+
+    const username = usernames[i]
+    if (getAuthTokenConfig.urls) {
+        getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
     }
 
     await worker(getAuthTokenConfig)
+    i++
+    if (i < usernames.length) {
+        runGetAuthToken()
+    }
 }
 
 
