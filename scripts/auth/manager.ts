@@ -97,6 +97,8 @@ async function createAccesssToken() {
     console.log('CREATING ACCESS TOKEN ...');
 
     const username = usernames[i];
+    createAccesssTokenConfig.urls = {}
+    
     createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
 
     const authCreate = await worker(createAccesssTokenConfig) as {
@@ -154,6 +156,8 @@ async function getAccessTokens() {
     }
 
     const username = usernames[i]
+    getAccessTokensConfig.urls = {}
+
     if (getAccessTokensConfig.urls) {
         getAccessTokensConfig.urls[username] = 'https://graph.buffer.com/?_o=getPersonalAccessTokens'
     }
@@ -203,6 +207,8 @@ async function runGetAuthToken() {
     console.log('GETTING AUTH TOKENS');
 
     const username = usernames[i]
+    getAuthTokenConfig.urls = {}
+
     if (getAuthTokenConfig.urls) {
         getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
     }
