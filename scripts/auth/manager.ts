@@ -1,6 +1,6 @@
-import { worker } from '../utils/worker'
+import { worker } from '../worker'
 import { WorkerConfig, ResolverArgs } from '../utils/types'
-import { CookieStore } from '../utils/cookie'
+import { CookieStore } from '../worker/cookie'
 import { save } from './utils/save'
 let keys = process.env.Creds!
 const tokens = JSON.parse(keys)
