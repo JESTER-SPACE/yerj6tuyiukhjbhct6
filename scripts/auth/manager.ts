@@ -33,7 +33,7 @@ const getAuthTokenConfig: WorkerConfig = {
         const cookies = cookieStore.get({ parse: true })
 
         if (!cookies || !Object.keys(cookies).includes("buffer_access_token")) {
-            console.log(cookies);
+            console.log(key);
             throw new Error("Access Token Not Found");
 
         }
@@ -206,9 +206,12 @@ async function runGetAuthToken() {
 
     await worker(getAuthTokenConfig)
     i++
+
     if (i < usernames.length) {
-        runGetAuthToken()
+        return runGetAuthToken()
     }
+
+    i = 0
 }
 
 
