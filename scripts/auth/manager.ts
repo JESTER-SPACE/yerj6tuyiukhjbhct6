@@ -194,6 +194,8 @@ async function revokeAllAccessTokens() {
 }
 
 async function runGetAuthToken() {
+    console.log('GETTING AUTH TOKENS');
+    
     for (let i = 0; i < usernames.length; i++) {
         const username = usernames[i]
         if (getAuthTokenConfig.urls) {
