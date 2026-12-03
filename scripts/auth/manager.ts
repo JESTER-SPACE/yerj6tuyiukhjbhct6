@@ -209,11 +209,11 @@ async function auth() {
     sortAuth()
     hydrateCookieStore()
     await runGetAuthToken()
-    await getAccessTokens()
-    await revokeAllAccessTokens()
-    await createAccesssToken()
-    await save({ name: 'CREDS', value: keys })
-    console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
+    // await getAccessTokens()
+    // await revokeAllAccessTokens()
+    // await createAccesssToken()
+    // await save({ name: 'CREDS', value: keys })
+    // console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
 
 export default auth
