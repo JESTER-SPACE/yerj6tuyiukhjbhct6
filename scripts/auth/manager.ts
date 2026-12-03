@@ -9,12 +9,6 @@ const authGroups: Record<string, string[]> = {}
 let personalAccessTokens: { [username: string]: { accessToken?: string | undefined }[] } = {}
 let usernames: string[] = []
 
-const p = {
-    manager: {
-        verdictmedia_1_instagram: 'buffer_access_token=A--2q9etQSD-kYOpdvFeaPln_lr6ytI3IcG3wlM9W61',
-    }
-}
-
 const commonHeaders = {
     "Accept": 'application/graphql-response+json,application/json;q=0.9',
     "Content-Type": 'application/json',
