@@ -228,6 +228,8 @@ export async function worker({ requestConfig, direct, urls, resolverAction, reso
             }
 
             const response = await new Promise<Record<string, any>>((resolve, reject) => {
+                console.log('RETRYING ...');
+
                 setTimeout(async () => {
                     try {
                         const res = await worker({
