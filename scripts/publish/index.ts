@@ -64,7 +64,7 @@ async function init() {
                     break;
                 case username.includes("youtube"):
                     payload = { url: videoUrl, key: key, title: title.lines.join(' '), description: description }
-                    postingHours = ytPostingHours
+                    postingHours = ytPostingHoursj
                     await ytPublish(payload)
                     break;
             }
