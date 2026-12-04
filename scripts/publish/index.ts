@@ -48,7 +48,7 @@ async function init() {
         // return
     }
 
-    // const { videoUrl, description, hook } = await processVideoEditPipeline()
+    const { videoUrl, description, hook } = {hook:"",description:"",videoUrl:""}//await processVideoEditPipeline()
 
     if (time !== 'init' && username !== 'init' && jobId !== "init") {
         try {
@@ -64,7 +64,7 @@ async function init() {
                     break;
                 case username.includes("youtube"):
                     payload = { url: videoUrl, key: key, title: title.lines.join(' '), description: description }
-                    postingHours = ytPostingHoursj
+                    postingHours = ytPostingHours
                     await ytPublish(payload)
                     break;
             }
