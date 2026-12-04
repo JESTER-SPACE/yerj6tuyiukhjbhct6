@@ -32,6 +32,8 @@ async function init() {
     const { username, jobId, time } = inputs
     const keys = JSON.parse(process.env.Creds!)
     const key = keys[username]
+    console.log(keys);
+    
     const igPostingHours = [6, 11, 18, 23]
     const ytPostingHours = [18, 2]
     let postingHours: number[] = []
