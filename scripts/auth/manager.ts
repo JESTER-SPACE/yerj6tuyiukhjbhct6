@@ -147,7 +147,7 @@ async function revokeAccesssToken({ accessToken, user }: { accessToken?: string,
         return
     }
     revokeWorkIndex++
-    
+
     if (revokeWorkIndex < usernames.length) {
         return await revokeAccesssToken({})
     }
