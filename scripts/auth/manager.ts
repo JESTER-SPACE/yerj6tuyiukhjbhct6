@@ -37,8 +37,9 @@ const getAuthTokenConfig: WorkerConfig = {
         if (!cookies || !Object.keys(cookies).includes("buffer_access_token")) {
             console.log(key);
             throw new Error("Access Token Not Found");
-
         }
+        console.log(cookies);
+        
     }
 
 }
