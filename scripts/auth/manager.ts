@@ -77,7 +77,7 @@ function sortAuth() {
             authGroups[token] = []
         }
         if (username === 'opinion.arena_instagram') {
-        authGroups[token].push(username)
+            authGroups[token].push(username)
         }
     }
 }
@@ -94,8 +94,8 @@ async function hydrateCookieStore() {
 }
 
 async function createAccesssToken() {
-    console.log('CREATING ACCESS TOKEN ...');
-
+    console.log('CREATING ACCESS TOKEN ...')
+    let newkeys:Record<string,string> = {}
     for (let i = 0; i < usernames.length; i++) {
         const username = usernames[i];
         createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
@@ -111,8 +111,10 @@ async function createAccesssToken() {
             console.log(authCreate);
             throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
         }
-        keys = keys.replaceAll(tokens[username], accessToken)
+        newkeys[username] =  accessToken
+        // keys = keys.replaceAll(tokens[username], accessToken)
     }
+    keys = JSON.stringify(newkeys)
 
 }
 
@@ -186,7 +188,7 @@ async function revokeAllAccessTokens() {
         const username = usernames[j];
         const accessTokens: { accessToken?: string }[] = personalAccessTokens[username]
         console.log(accessTokens);
-        
+
         if (accessTokens) {
             for (let i = 0; i < accessTokens.length; i++) {
                 const { accessToken } = accessTokens[i];
