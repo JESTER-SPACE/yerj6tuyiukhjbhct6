@@ -211,6 +211,8 @@ async function runGetAuthToken() {
     getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
 
     await worker(getAuthTokenConfig)
+    console.log(`THIS IS ${i}`);
+    
     i++
 
     if (i < usernames.length) {
