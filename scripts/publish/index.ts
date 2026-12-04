@@ -48,7 +48,7 @@ async function init() {
         // return
     }
 
-    const { videoUrl, description, hook } = await processVideoEditPipeline()
+    // const { videoUrl, description, hook } = await processVideoEditPipeline()
 
     if (time !== 'init' && username !== 'init' && jobId !== "init") {
         try {
