@@ -95,7 +95,7 @@ async function hydrateCookieStore() {
 
 async function createAccesssToken() {
     console.log('CREATING ACCESS TOKEN ...')
-    let newkeys: Record<string, string> = {}
+    const newkeys: Record<string, string> = {}
     for (let i = 0; i < usernames.length; i++) {
         const username = usernames[i];
         createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
@@ -125,8 +125,7 @@ async function createAccesssToken() {
         }
         // keys = keys.replaceAll(tokens[username], accessToken)
     }
-    keys = JSON.stringify(newkeys)
-
+    return JSON.stringify(newkeys)
 }
 
 
@@ -227,8 +226,8 @@ async function auth() {
     await runGetAuthToken()
     await getAccessTokens()
     await revokeAllAccessTokens()
-    await createAccesssToken()
-    await save({ name: 'CREDS', value: keys })
+    const newKeys = await createAccesssToken()
+    await save({ name: 'CREDS', value: newKeys })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
 
