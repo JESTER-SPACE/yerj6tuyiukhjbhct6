@@ -111,6 +111,17 @@ async function createAccesssToken() {
             console.log(authCreate);
             throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
         }
+        for (const key in authGroups) {
+            const usernames = authGroups[key]
+            
+            if (usernames.includes(username)) {
+                for (let i = 0; i < usernames.length; i++) {
+                    const username = usernames[i];
+                    newkeys[username] = accessToken
+                }
+            }
+            
+        }
         newkeys[username] =  accessToken
         // keys = keys.replaceAll(tokens[username], accessToken)
     }
