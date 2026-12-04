@@ -2,7 +2,6 @@ import { worker } from '../worker'
 import { WorkerConfig, ResolverArgs } from '../utils/types'
 import { CookieStore } from '../worker/cookie'
 import { save } from './utils/save'
-import { abort } from 'process'
 let keys = process.env.Creds!
 const tokens = JSON.parse(keys)
 const auths = JSON.parse(process.env.Auths!)
@@ -29,18 +28,13 @@ const getAuthTokenConfig: WorkerConfig = {
         },
         maxRedirects: 2
     },
-    resolverAction: async ({ key, url, response }: ResolverArgs) => {
-        console.log(response);
-
+    resolverAction: async ({ key, url }: ResolverArgs) => {
         const cookieStore = new CookieStore({ storeId: key, url: url })
         const cookies = cookieStore.get({ parse: true })
 
         if (!cookies || !Object.keys(cookies).includes("buffer_access_token")) {
-            console.log(key);
             throw new Error("Access Token Not Found");
         }
-        console.log(cookies);
-
     }
 
 }
@@ -87,7 +81,7 @@ function sortAuth() {
 }
 
 
-function hydrateCookieStore() {
+async function hydrateCookieStore() {
     for (const auth in authGroups) {
         const username = authGroups[auth][0]
         const cookie = `${auth};domain=.buffer.com;path=/`
@@ -100,25 +94,24 @@ function hydrateCookieStore() {
 async function createAccesssToken() {
     console.log('CREATING ACCESS TOKEN ...');
 
-    const username = usernames[i];
-    createAccesssTokenConfig.urls = {}
-
-    createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
+    for (let i = 0; i < usernames.length; i++) {
+        const username = usernames[i];
+        createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
+    }
 
     const authCreate = await worker(createAccesssTokenConfig) as {
         [username: string]: { data?: { generatePersonalAccessToken?: { personalAccessToken?: { accessToken?: string } } } }
     }
 
-    const accessToken = authCreate[username].data?.generatePersonalAccessToken?.personalAccessToken?.accessToken
-    if (!accessToken) {
-        console.log(authCreate);
-        throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
+    for (const username in authCreate) {
+        const accessToken = authCreate[username].data?.generatePersonalAccessToken?.personalAccessToken?.accessToken
+        if (!accessToken) {
+            console.log(authCreate);
+            throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
+        }
+        keys = keys.replaceAll(tokens[username], accessToken)
     }
-    keys = keys.replaceAll(tokens[username], accessToken)
-    i++
-    if (i < usernames.length) {
-        return await createAccesssToken()
-    }
+
 }
 
 
@@ -159,35 +152,29 @@ async function getAccessTokens() {
         }, error?: {}
     }
 
-    const username = usernames[i]
-    getAccessTokensConfig.urls = {}
-
-    if (getAccessTokensConfig.urls) {
-        getAccessTokensConfig.urls[username] = 'https://graph.buffer.com/?_o=getPersonalAccessTokens'
+    for (let i = 0; i < usernames.length; i++) {
+        const username = usernames[i]
+        if (getAccessTokensConfig.urls) {
+            getAccessTokensConfig.urls[username] = 'https://graph.buffer.com/?_o=getPersonalAccessTokens'
+        }
     }
 
     const response = await worker(getAccessTokensConfig)
 
-    const accessTokens: AccessToken = response[username]
-    const tokens = accessTokens.data?.personalAccessTokens?.accessTokens
+    for (const username in response) {
+        const accessTokens: AccessToken = response[username]
+        const tokens = accessTokens.data?.personalAccessTokens?.accessTokens
 
-    if (tokens && tokens.length) {
-        personalAccessTokens[username] = tokens
-    } else {
-        personalAccessTokens[username] = []
+        if (tokens && tokens.length) {
+            personalAccessTokens[username] = tokens
+        } else {
+            personalAccessTokens[username] = []
+        }
+
+        if (accessTokens?.error) {
+            throw accessTokens?.error
+        }
     }
-
-    if (accessTokens?.error) {
-        throw accessTokens?.error
-    }
-
-    i++
-
-    if (i < usernames.length) {
-        return await getAccessTokens()
-    }
-
-    i = 0
 }
 
 async function revokeAllAccessTokens() {
@@ -206,51 +193,25 @@ async function revokeAllAccessTokens() {
     }
 }
 
-let i = 0
 async function runGetAuthToken() {
-    console.log('GETTING AUTH TOKENS');
-
-    const username = usernames[i]
-    getAuthTokenConfig.urls = {}
-    getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
-
-    const res = await worker(getAuthTokenConfig)
-    console.log(res);
-
-    i++
-
-    if (i < usernames.length) {
-        return await runGetAuthToken()
+    for (let i = 0; i < usernames.length; i++) {
+        const username = usernames[i]
+        if (getAuthTokenConfig.urls) {
+            getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
+        }
     }
-    console.log(username);
-    i = 0
+
+    await worker(getAuthTokenConfig)
 }
 
-let j = 0
-let r = 0
-async function runwithRetry(steps: (() => Promise<void>)[]) {
-    const step = steps[j]
-
-    try {
-        await step()
-        j++
-    } catch (error) {
-        r++
-    }
-
-    if (r < 4 && j < steps.length) {
-        return await step()
-    }
-}
 
 async function auth() {
     sortAuth()
     hydrateCookieStore()
-    // await runGetAuthToken()
-    // await getAccessTokens()
-    // await revokeAllAccessTokens()
-    // await createAccesssToken()
-    await runwithRetry([runGetAuthToken,getAccessTokens,revokeAllAccessTokens,createAccesssToken])
+    await runGetAuthToken()
+    await getAccessTokens()
+    await revokeAllAccessTokens()
+    await createAccesssToken()
     await save({ name: 'CREDS', value: keys })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
