@@ -147,10 +147,10 @@ async function revokeAccesssToken({ accessToken, user }: { accessToken?: string,
         return
     }
     revokeWorkIndex++
-    if (revokeWorkIndex === usernames.length) {
-        return
+    
+    if (revokeWorkIndex < usernames.length) {
+        return await revokeAccesssToken({})
     }
-    await revokeAccesssToken({})
 }
 
 async function getAccessTokens() {
@@ -228,7 +228,7 @@ async function auth() {
     await revokeAllAccessTokens()
     const newKeys = await createAccesssToken()
     console.log(newKeys);
-    
+
     await save({ name: 'CREDS', value: newKeys })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
