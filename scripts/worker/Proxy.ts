@@ -29,7 +29,7 @@ export function selectKey(list: { keys: string[] }) {
 async function getProxySocket(): Promise<{ proxySocket?: tls.TLSSocket, selectedServer?: ServerCred, provider?: string }> {
     const providers = ['pv-xxx', 'tv-xxx']
     let selectedProvider = providers[Math.floor(Math.random() * providers.length)]
-
+    selectedProvider = 'pv-xxx'
     console.log(`🌐 NEW IP LOADING... 🌐 \n`);
 
     const connectInfo: { proxySocket?: tls.TLSSocket, selectedServer?: ServerCred, provider: string } = { provider: selectedProvider }
@@ -72,7 +72,6 @@ async function getProxySocket(): Promise<{ proxySocket?: tls.TLSSocket, selected
                 socket.on("secureConnect", () => {
                     socket.setTimeout(0);
                     connectInfo.selectedServer = server
-                    // selectedServer = server
                     resolve(socket);
                 })
 
