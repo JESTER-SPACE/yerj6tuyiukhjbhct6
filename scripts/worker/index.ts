@@ -174,6 +174,7 @@ export async function worker({ requestConfig, direct, urls, resolverAction, reso
                     failedWorks.push(mainKey);
                 }
                 sucessfulWorks = sucessfulWorks.filter((work) => work !== mainKey);
+                redirectCount[mainKey] = 0
             })
             .finally(() => {
                 activeWorkers--;
