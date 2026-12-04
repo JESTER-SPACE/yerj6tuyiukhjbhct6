@@ -80,7 +80,6 @@ async function getChannelId({ key, platform }: { key: string, platform: "instagr
         }
 
         const { channelInfo } = await worker(config) as { channelInfo: ChannelInfo }
-//  && username === info.name
         const channel = channelInfo.data.channels.filter(info => info.service === platform)
 
         return channel[0].id

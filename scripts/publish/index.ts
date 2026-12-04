@@ -58,7 +58,9 @@ async function init() {
                 case username.includes("instagram"):
                     payload = { url: videoUrl, key: key, description: description, title: title.lines.join(' ') }
                     postingHours = igPostingHours
-                    await igPublish(payload)
+                    console.log(payload);
+                    
+                    // await igPublish(payload)
                     break;
                 case username.includes("youtube"):
                     payload = { url: videoUrl, key: key, title: title.lines.join(' '), description: description }
