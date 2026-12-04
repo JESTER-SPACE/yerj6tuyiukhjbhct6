@@ -98,7 +98,7 @@ async function createAccesssToken() {
 
     const username = usernames[i];
     createAccesssTokenConfig.urls = {}
-    
+
     createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
 
     const authCreate = await worker(createAccesssTokenConfig) as {
@@ -208,10 +208,7 @@ async function runGetAuthToken() {
 
     const username = usernames[i]
     getAuthTokenConfig.urls = {}
-
-    if (getAuthTokenConfig.urls) {
-        getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
-    }
+    getAuthTokenConfig.urls[username] = 'https://callbacks.buffer.com/auth/oidc/authorize'
 
     await worker(getAuthTokenConfig)
     i++
@@ -219,7 +216,7 @@ async function runGetAuthToken() {
     if (i < usernames.length) {
         return await runGetAuthToken()
     }
-
+    console.log(username);
     i = 0
 }
 
@@ -228,11 +225,11 @@ async function auth() {
     sortAuth()
     hydrateCookieStore()
     await runGetAuthToken()
-    await getAccessTokens()
-    await revokeAllAccessTokens()
-    await createAccesssToken()
-    await save({ name: 'CREDS', value: keys })
-    console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
+    // await getAccessTokens()
+    // await revokeAllAccessTokens()
+    // await createAccesssToken()
+    // await save({ name: 'CREDS', value: keys })
+    // console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
 
 export default auth
