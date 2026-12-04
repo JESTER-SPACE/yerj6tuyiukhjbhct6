@@ -28,9 +28,9 @@ const getAuthTokenConfig: WorkerConfig = {
         },
         maxRedirects: 2
     },
-    resolverAction: async ({ key, url,response }: ResolverArgs) => {
+    resolverAction: async ({ key, url, response }: ResolverArgs) => {
         console.log(response);
-        
+
         const cookieStore = new CookieStore({ storeId: key, url: url })
         const cookies = cookieStore.get({ parse: true })
 
@@ -39,7 +39,7 @@ const getAuthTokenConfig: WorkerConfig = {
             throw new Error("Access Token Not Found");
         }
         console.log(cookies);
-        
+
     }
 
 }
@@ -114,7 +114,7 @@ async function createAccesssToken() {
         throw new Error(`UNEXPECTED VALUE Recived AS ACCESS TOKEN FOR ${username.toUpperCase()}`);
     }
     keys = keys.replaceAll(tokens[username], accessToken)
-
+    i++
     if (i < usernames.length) {
         return await createAccesssToken()
     }
@@ -230,11 +230,11 @@ async function auth() {
     sortAuth()
     hydrateCookieStore()
     await runGetAuthToken()
-    // await getAccessTokens()
-    // await revokeAllAccessTokens()
-    // await createAccesssToken()
-    // await save({ name: 'CREDS', value: keys })
-    // console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
+    await getAccessTokens()
+    await revokeAllAccessTokens()
+    await createAccesssToken()
+    await save({ name: 'CREDS', value: keys })
+    console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
 
 export default auth
