@@ -28,7 +28,9 @@ const getAuthTokenConfig: WorkerConfig = {
         },
         maxRedirects: 2
     },
-    resolverAction: async ({ key, url }: ResolverArgs) => {
+    resolverAction: async ({ key, url,response }: ResolverArgs) => {
+        console.log(response);
+        
         const cookieStore = new CookieStore({ storeId: key, url: url })
         const cookies = cookieStore.get({ parse: true })
 
@@ -83,7 +85,7 @@ function sortAuth() {
 }
 
 
-async function hydrateCookieStore() {
+function hydrateCookieStore() {
     for (const auth in authGroups) {
         const username = authGroups[auth][0]
         const cookie = `${auth};domain=.buffer.com;path=/`
@@ -212,7 +214,7 @@ async function runGetAuthToken() {
 
     await worker(getAuthTokenConfig)
     console.log(`THIS IS ${i}`);
-    
+
     i++
 
     if (i < usernames.length) {
