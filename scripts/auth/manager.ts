@@ -76,7 +76,9 @@ function sortAuth() {
         if (!authGroups[token]) {
             authGroups[token] = []
         }
+        if (username === 'opinion.arena_instagram') {
         authGroups[token].push(username)
+        }
     }
 }
 
