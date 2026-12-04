@@ -2,6 +2,7 @@ import { worker } from '../worker'
 import { WorkerConfig, ResolverArgs } from '../utils/types'
 import { CookieStore } from '../worker/cookie'
 import { save } from './utils/save'
+import { abort } from 'process'
 let keys = process.env.Creds!
 const tokens = JSON.parse(keys)
 const auths = JSON.parse(process.env.Auths!)
@@ -225,14 +226,31 @@ async function runGetAuthToken() {
     i = 0
 }
 
+let j = 0
+let r = 0
+async function runwithRetry(steps: (() => Promise<void>)[]) {
+    const step = steps[j]
+
+    try {
+        await step()
+        j++
+    } catch (error) {
+        r++
+    }
+
+    if (r < 4 && j < steps.length) {
+        return await step()
+    }
+}
 
 async function auth() {
     sortAuth()
     hydrateCookieStore()
-    await runGetAuthToken()
-    await getAccessTokens()
-    await revokeAllAccessTokens()
-    await createAccesssToken()
+    // await runGetAuthToken()
+    // await getAccessTokens()
+    // await revokeAllAccessTokens()
+    // await createAccesssToken()
+    await runwithRetry([runGetAuthToken,getAccessTokens,revokeAllAccessTokens,createAccesssToken])
     await save({ name: 'CREDS', value: keys })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
