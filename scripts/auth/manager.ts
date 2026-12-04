@@ -218,9 +218,9 @@ async function runGetAuthToken() {
 
     i++
 
-    // if (i < usernames.length) {
-    //     return await runGetAuthToken()
-    // }
+    if (i < usernames.length) {
+        return await runGetAuthToken()
+    }
     console.log(username);
     i = 0
 }
