@@ -95,7 +95,7 @@ async function hydrateCookieStore() {
 
 async function createAccesssToken() {
     console.log('CREATING ACCESS TOKEN ...')
-    let newkeys:Record<string,string> = {}
+    let newkeys: Record<string, string> = {}
     for (let i = 0; i < usernames.length; i++) {
         const username = usernames[i];
         createAccesssTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=generatePersonalAccessToken'
@@ -113,16 +113,16 @@ async function createAccesssToken() {
         }
         for (const key in authGroups) {
             const usernames = authGroups[key]
-            
+
             if (usernames.includes(username)) {
                 for (let i = 0; i < usernames.length; i++) {
                     const username = usernames[i];
                     newkeys[username] = accessToken
                 }
+            } else {
+                newkeys[username] = accessToken
             }
-            
         }
-        newkeys[username] =  accessToken
         // keys = keys.replaceAll(tokens[username], accessToken)
     }
     keys = JSON.stringify(newkeys)
