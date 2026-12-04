@@ -227,6 +227,8 @@ async function auth() {
     await getAccessTokens()
     await revokeAllAccessTokens()
     const newKeys = await createAccesssToken()
+    console.log(newKeys);
+    
     await save({ name: 'CREDS', value: newKeys })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
