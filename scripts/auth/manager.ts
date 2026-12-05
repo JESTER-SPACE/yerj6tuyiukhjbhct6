@@ -95,6 +95,7 @@ async function hydrateCookieStore() {
 
 async function createAccesssToken() {
     console.log('CREATING ACCESS TOKEN ...')
+
     const newkeys: Record<string, string> = {}
     for (let i = 0; i < usernames.length; i++) {
         const username = usernames[i];
@@ -135,14 +136,17 @@ async function revokeAccesssToken({ accessToken, user }: { accessToken?: string,
     const username = user || usernames[revokeWorkIndex]
     const token = accessToken || tokens[username]
 
-    if (!revokeAuthTokenConfig.requestConfig) return
+    if (revokeAuthTokenConfig.requestConfig) {
+        revokeAuthTokenConfig.requestConfig.body = `{"operationName":"revokePersonalAccessToken","variables":{"input":{"accessToken":"${token}"}},"extensions":{"clientLibrary":{"name":"@apollo/client","version":"4.2.6"}},"query":"mutation revokePersonalAccessToken($input: RevokePersonalAccessTokenInput\u0021) {\\n  revokePersonalAccessToken(input: $input) {\\n    ... on RevokePersonalAccessTokenSuccess {\\n      active\\n      __typename\\n    }\\n    ... on InvalidInputError {\\n      message\\n      __typename\\n    }\\n    __typename\\n  }\\n}"}`
+        revokeAuthTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=revokePersonalAccessToken'
+    }
 
-    revokeAuthTokenConfig.requestConfig.body = `{"operationName":"revokePersonalAccessToken","variables":{"input":{"accessToken":"${token}"}},"extensions":{"clientLibrary":{"name":"@apollo/client","version":"4.2.6"}},"query":"mutation revokePersonalAccessToken($input: RevokePersonalAccessTokenInput\u0021) {\\n  revokePersonalAccessToken(input: $input) {\\n    ... on RevokePersonalAccessTokenSuccess {\\n      active\\n      __typename\\n    }\\n    ... on InvalidInputError {\\n      message\\n      __typename\\n    }\\n    __typename\\n  }\\n}"}`
-    revokeAuthTokenConfig.urls[username] = 'https://graph.buffer.com/?_o=revokePersonalAccessToken'
 
     const authRevoke = await worker(revokeAuthTokenConfig)
     console.log(authRevoke[username]);
 
+    console.log(usernames);
+    
     if (accessToken && user) {
         return
     }
