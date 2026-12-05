@@ -56,6 +56,7 @@ async function init() {
             let payload: any = {}
             switch (true) {
                 case username.includes("instagram"):
+                    console.log(`YEAAAAAAAAAAAAAAAA........`)
                     payload = { url: videoUrl, key: key, description: description, title: title.lines.join(' ') }
                     postingHours = igPostingHours                    
                     await igPublish(payload)
