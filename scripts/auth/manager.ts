@@ -73,10 +73,11 @@ function sortAuth() {
     for (const username in auths.manager) {
         const token: string = auths.manager[username]
 
-        if (!authGroups[token]) {
-            authGroups[token] = []
-        }
+
         if (username === 'opinion.arena_instagram') {
+            if (!authGroups[token]) {
+                authGroups[token] = []
+            }
             authGroups[token].push(username)
         }
     }
@@ -146,7 +147,7 @@ async function revokeAccesssToken({ accessToken, user }: { accessToken?: string,
     console.log(authRevoke[username]);
 
     console.log(usernames);
-    
+
     if (accessToken && user) {
         return
     }
@@ -228,9 +229,9 @@ async function auth() {
     sortAuth()
     hydrateCookieStore()
     console.log(authGroups);
-    
+
     console.log(usernames);
-    
+
     // await runGetAuthToken()
     // await getAccessTokens()
     // await revokeAllAccessTokens()
