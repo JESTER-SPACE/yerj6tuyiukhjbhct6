@@ -227,6 +227,8 @@ async function runGetAuthToken() {
 async function auth() {
     sortAuth()
     hydrateCookieStore()
+    console.log(authGroups);
+    
     console.log(usernames);
     
     // await runGetAuthToken()
