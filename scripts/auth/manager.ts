@@ -227,13 +227,15 @@ async function runGetAuthToken() {
 async function auth() {
     sortAuth()
     hydrateCookieStore()
-    await runGetAuthToken()
-    await getAccessTokens()
-    await revokeAllAccessTokens()
-    const newKeys = await createAccesssToken()
-    console.log(newKeys);
+    console.log(usernames);
+    
+    // await runGetAuthToken()
+    // await getAccessTokens()
+    // await revokeAllAccessTokens()
+    // const newKeys = await createAccesssToken()
+    // console.log(newKeys);
 
-    await save({ name: 'CREDS', value: newKeys })
+    // await save({ name: 'CREDS', value: newKeys })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
 
