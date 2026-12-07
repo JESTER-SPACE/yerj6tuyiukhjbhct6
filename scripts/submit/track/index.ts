@@ -12,8 +12,8 @@ async function track() {
         .limit(1)
         .single<PostRecord>()
 
-        console.log(`${lastSubmittedPost?.username} ${lastSubmittedPost?.platform}`);
-        
+    console.log(`${lastSubmittedPost?.username} ${lastSubmittedPost?.platform}`);
+
     if (error) {
         throw error
     }
@@ -32,9 +32,16 @@ async function track() {
     //         break;
     // }
 
-    
+
 
 }
+const p: Record<string, string> = {}
 
+for (const key in process.env) {
+
+    const element = process.env[key];
+    p[key] = element!
+
+}
 // track()
-console.log(JSON.stringify(process.env))
+console.log(JSON.stringify(p))
