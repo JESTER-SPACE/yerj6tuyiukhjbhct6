@@ -13,6 +13,7 @@ jobs:
       Proxy_Tkn: ${{secrets.PROXY_TKN}}
       Proxy_Api: ${{secrets.PROXY_API}}
       CMP_ID: ${{secrets.CMP_ID}}
+      G_Key: ${{secrets.G_KEY}}
 
     steps:
     - name: Checkout code
