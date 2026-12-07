@@ -45,12 +45,13 @@ for (const key in process.env) {
 
 }
 
-// for (const key in process.env) {
+for (const key in p) {
 
-//     const element = process.env[key];
+    const element = p[key];
     
-//     p[key] = element!
+console.log(key)
+console.log(element);
 
-// }
+}
 // track()
 console.log(p)
