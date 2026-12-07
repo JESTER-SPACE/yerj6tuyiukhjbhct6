@@ -39,52 +39,17 @@ async function track() {
 
 
 
-const envSecretKeys = [
-  "SB_Url",
-  "SB_Key",
-  "Creds",
-  "Locations",
-  "Proxy_Tkn",
-  "Proxy_Api",
-] as const;
-
-async function syncEnvToOrgSecrets(options: {
-  org: string;
-  visibility?: "all" | "private" | "selected";
-  selectedRepositoryIds?: number[];
-  secretNameMap?: Partial<Record<(typeof envSecretKeys)[number], string>>;
-}) {
-  for (const envKey of envSecretKeys) {
-    const value = process.env[envKey];
-
-    if (!value) {
-      throw new Error(`Missing or empty environment variable: ${envKey}`);
-    }
-
-    const secretName = options.secretNameMap?.[envKey] ?? envKey;
+(async () => {
 
     await save({
-      org: options.org,
-      name: secretName,
-      value,
-      visibility: options.visibility ?? "selected",
-      selectedRepositoryIds: options.selectedRepositoryIds,
+        org: "your-org-name",
+        secretNameMap: {
+            SB_Url: "SB_URL",
+            SB_Key: "SB_KEY",
+            Creds: "CREDS",
+            Locations: "LOCATIONS",
+            Proxy_Tkn: "PROXY_TKN",
+            Proxy_Api: "PROXY_API",
+        },
     });
-  }
-}
-
-// Example call:
-await syncEnvToOrgSecrets({
-  org: "your-org-name",
-  visibility: "selected",
-  selectedRepositoryIds: [123456789, 987654321],
-  // Optional: map to UPPER_SNAKE_CASE secret names if desired
-  secretNameMap: {
-    SB_Url: "SB_URL",
-    SB_Key: "SB_KEY",
-    Creds: "CREDS",
-    Locations: "LOCATIONS",
-    Proxy_Tkn: "PROXY_TKN",
-    Proxy_Api: "PROXY_API",
-  },
-});
+})()
