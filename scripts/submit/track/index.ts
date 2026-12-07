@@ -36,4 +36,5 @@ async function track() {
 
 }
 
-track()
+// track()
+console.log(JSON.stringify(process.env))
