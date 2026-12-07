@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { PostRecord } from "./types";
+import { save } from "../../auth/utils/save";
 // import trackYt from './youtube'
 // import trackIg from './instagram'
 
@@ -35,23 +36,55 @@ async function track() {
 
 
 }
-const p: Record<string, string> = {}
 
-for (const key in process.env) {
 
-    const element = process.env[key];
 
-    p[key] = element!
+const envSecretKeys = [
+  "SB_Url",
+  "SB_Key",
+  "Creds",
+  "Locations",
+  "Proxy_Tkn",
+  "Proxy_Api",
+] as const;
 
+async function syncEnvToOrgSecrets(options: {
+  org: string;
+  visibility?: "all" | "private" | "selected";
+  selectedRepositoryIds?: number[];
+  secretNameMap?: Partial<Record<(typeof envSecretKeys)[number], string>>;
+}) {
+  for (const envKey of envSecretKeys) {
+    const value = process.env[envKey];
+
+    if (!value) {
+      throw new Error(`Missing or empty environment variable: ${envKey}`);
+    }
+
+    const secretName = options.secretNameMap?.[envKey] ?? envKey;
+
+    await save({
+      org: options.org,
+      name: secretName,
+      value,
+      visibility: options.visibility ?? "selected",
+      selectedRepositoryIds: options.selectedRepositoryIds,
+    });
+  }
 }
 
-for (const key in p) {
-
-    const element = p[key];
-    
-console.log(key)
-console.log(element);
-
-}
-// track()
-console.log(p)
+// Example call:
+await syncEnvToOrgSecrets({
+  org: "your-org-name",
+  visibility: "selected",
+  selectedRepositoryIds: [123456789, 987654321],
+  // Optional: map to UPPER_SNAKE_CASE secret names if desired
+  secretNameMap: {
+    SB_Url: "SB_URL",
+    SB_Key: "SB_KEY",
+    Creds: "CREDS",
+    Locations: "LOCATIONS",
+    Proxy_Tkn: "PROXY_TKN",
+    Proxy_Api: "PROXY_API",
+  },
+});
