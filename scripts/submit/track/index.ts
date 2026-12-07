@@ -22,15 +22,15 @@ async function track() {
         throw new Error("Track Point Not Found");
     }
 
-    switch (lastSubmittedPost.platform) {
-        case "instagram":
-            await trackIg(lastSubmittedPost)
-            break;
+    // switch (lastSubmittedPost.platform) {
+    //     case "instagram":
+    //         await trackIg(lastSubmittedPost)
+    //         break;
 
-        case "youtube":
-            await trackYt(lastSubmittedPost)
-            break;
-    }
+    //     case "youtube":
+    //         await trackYt(lastSubmittedPost)
+    //         break;
+    // }
 
     
 
