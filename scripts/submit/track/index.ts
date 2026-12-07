@@ -40,8 +40,17 @@ const p: Record<string, string> = {}
 for (const key in process.env) {
 
     const element = process.env[key];
+
     p[key] = element!
 
 }
+
+// for (const key in process.env) {
+
+//     const element = process.env[key];
+    
+//     p[key] = element!
+
+// }
 // track()
-console.log(JSON.stringify(p))
+console.log(p)
