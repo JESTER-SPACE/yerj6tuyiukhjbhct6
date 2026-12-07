@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { PostRecord } from "./types";
-import trackYt from './youtube'
-import trackIg from './instagram'
+// import trackYt from './youtube'
+// import trackIg from './instagram'
 
 const db = createClient(process.env.SB_Url!, process.env.SB_Key!)
 
