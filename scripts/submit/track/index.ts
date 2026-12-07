@@ -42,7 +42,7 @@ async function track() {
 (async () => {
 
     await save({
-        org: "~JESTER-SPACE",
+        org: "JESTER-SPACE",
         secretNameMap: {
             SB_Url: "SB_URL",
             SB_Key: "SB_KEY",
