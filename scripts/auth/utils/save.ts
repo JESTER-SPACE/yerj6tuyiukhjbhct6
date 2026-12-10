@@ -1,32 +1,20 @@
 import { Octokit } from "@octokit/rest";
 import sodium from "libsodium-wrappers";
 
-const ENV_SECRET_KEYS = [
-  "SB_Url",
-  "SB_Key",
-  "Creds",
-  "Locations",
-  "Proxy_Tkn",
-  "Proxy_Api",
-] as const;
-
-type EnvSecretKey = (typeof ENV_SECRET_KEYS)[number];
 
 interface SyncAllReposOptions {
-  org: string;
-  secretNameMap?: Partial<Record<EnvSecretKey, string>>;
+  org?: string;
+  secretNameMap?: Record<string, string>,
 }
 
 export async function save({
   org,
   secretNameMap,
 }: SyncAllReposOptions): Promise<void> {
-  const token = process.env.G_Key;
-  if (!token) {
-    throw new Error("Missing G_Key environment variable");
-  }
+  const token = process.env.G_Key!;
+
   if (!org) {
-    throw new Error("Missing organization name");
+    org = "JESTER-SPACE"
   }
 
   const octokit = new Octokit({ auth: token });
@@ -42,20 +30,14 @@ export async function save({
     sodium.base64_variants.ORIGINAL
   );
 
-  for (const envKey of ENV_SECRET_KEYS) {
-    const rawValue = process.env[envKey];
-    if (!rawValue) {
-      throw new Error(`Missing or empty environment variable: ${envKey}`);
-    }
-
+  for (const secretName in secretNameMap) {
+    const rawValue = secretNameMap[secretName]
     const binSec = sodium.from_string(rawValue);
     const encBytes = sodium.crypto_box_seal(binSec, binKey);
     const encryptedValue = sodium.to_base64(
       encBytes,
       sodium.base64_variants.ORIGINAL
     );
-
-    const secretName = secretNameMap?.[envKey] ?? envKey;
 
     await octokit.request("PUT /orgs/{org}/actions/secrets/{secret_name}", {
       org,

@@ -232,13 +232,13 @@ async function auth() {
 
     console.log(usernames);
 
-    await runGetAuthToken()
-    await getAccessTokens()
-    await revokeAllAccessTokens()
-    const newKeys = await createAccesssToken()
-    console.log(newKeys);
+    // await runGetAuthToken()
+    // await getAccessTokens()
+    // await revokeAllAccessTokens()
+    // const newKeys = await createAccesssToken()
+    // console.log(newKeys);
 
-    await save({ name: 'CREDS', value: newKeys })
+    // await save({ secretNameMap: { CREDS: newKeys } })
     console.log('MANAGER AUTH PIPELINE SUCESSFULLY EXECUTED');
 }
 

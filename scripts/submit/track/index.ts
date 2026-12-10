@@ -1,8 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { PostRecord } from "./types";
-import { save } from "../../auth/utils/save";
-// import trackYt from './youtube'
-// import trackIg from './instagram'
+import trackYt from './youtube'
+import trackIg from './instagram'
 
 const db = createClient(process.env.SB_Url!, process.env.SB_Key!)
 
@@ -23,33 +22,15 @@ async function track() {
         throw new Error("Track Point Not Found");
     }
 
-    // switch (lastSubmittedPost.platform) {
-    //     case "instagram":
-    //         await trackIg(lastSubmittedPost)
-    //         break;
+    switch (lastSubmittedPost.platform) {
+        case "instagram":
+            await trackIg(lastSubmittedPost)
+            break;
 
-    //     case "youtube":
-    //         await trackYt(lastSubmittedPost)
-    //         break;
-    // }
-
-
-
+        case "youtube":
+            await trackYt(lastSubmittedPost)
+            break;
+    }
 }
 
-
-
-(async () => {
-
-    await save({
-        org: "JESTER-SPACE",
-        secretNameMap: {
-            SB_Url: "SB_URL",
-            SB_Key: "SB_KEY",
-            Creds: "CREDS",
-            Locations: "LOCATIONS",
-            Proxy_Tkn: "PROXY_TKN",
-            Proxy_Api: "PROXY_API",
-        },
-    });
-})()
+track()
