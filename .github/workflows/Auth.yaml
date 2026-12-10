@@ -6,7 +6,6 @@ on:
         required: true
 jobs:
   AUTH:
-    environment: KEYS
     runs-on: ubuntu-latest
     env:
       SB_Url: ${{secrets.SB_URL}}
