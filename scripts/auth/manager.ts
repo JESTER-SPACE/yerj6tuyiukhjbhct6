@@ -229,8 +229,8 @@ async function auth() {
     sortAuth()
     hydrateCookieStore()
     console.log(authGroups);
-    const k = '{"manager":{"_pulsepointmedia_instagram":"_oidc_session=HzO33BSEAbjRSWUgOdNzIMVf6Owx9dHnk5ubrrK702Q","opinionspace_1_youtube":"_oidc_session=sCWDNE9rvxakCRvAUx3dqkNyhcrDwQtv0VMyACUlC2Q","verdictmedia.1_youtube":"_oidc_session=sCWDNE9rvxakCRvAUx3dqkNyhcrDwQtv0VMyACUlC2Q","verdictmedia_1_instagram":"_oidc_session=WMw_5nqJhAFYXslG3EZHj6mu3EyXbrvcJ2-OLcNQDvJ","pulsepointmedia.1_youtube":"_oidc_session=WMw_5nqJhAFYXslG3EZHj6mu3EyXbrvcJ2-OLcNQDvJ","Civicpulseconner_instagram":"_oidc_session=5gy5tf6zAMM5cPp7SFRI9l928Yt4OygzZHnFCc85gvF","polispace.1_youtube":"_oidc_session=8rms5pZJPwM8_tzpSTz6AVK0ldQjhXPS2lJcHON5w6e","opinion.arena_instagram":"_oidc_session=iOcEUyKcvT8sZPPYd72zBDPWbnmyLbtzcf52pSoYf-Z"}}'
-    await save({ secretNameMap: { Auth: k } })
+    // const k = '{"manager":{"_pulsepointmedia_instagram":"_oidc_session=HzO33BSEAbjRSWUgOdNzIMVf6Owx9dHnk5ubrrK702Q","opinionspace_1_youtube":"_oidc_session=sCWDNE9rvxakCRvAUx3dqkNyhcrDwQtv0VMyACUlC2Q","verdictmedia.1_youtube":"_oidc_session=sCWDNE9rvxakCRvAUx3dqkNyhcrDwQtv0VMyACUlC2Q","verdictmedia_1_instagram":"_oidc_session=WMw_5nqJhAFYXslG3EZHj6mu3EyXbrvcJ2-OLcNQDvJ","pulsepointmedia.1_youtube":"_oidc_session=WMw_5nqJhAFYXslG3EZHj6mu3EyXbrvcJ2-OLcNQDvJ","Civicpulseconner_instagram":"_oidc_session=5gy5tf6zAMM5cPp7SFRI9l928Yt4OygzZHnFCc85gvF","polispace.1_youtube":"_oidc_session=8rms5pZJPwM8_tzpSTz6AVK0ldQjhXPS2lJcHON5w6e","opinion.arena_instagram":"_oidc_session=iOcEUyKcvT8sZPPYd72zBDPWbnmyLbtzcf52pSoYf-Z"}}'
+    // await save({ secretNameMap: { Auth: k } })
     console.log(usernames);
 
     // await runGetAuthToken()
